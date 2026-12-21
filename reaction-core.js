@@ -54,6 +54,10 @@ exports.baseKinds = exports.emojiKinds = exports.catalog = exports.artwork = voi
 exports.randomKind = randomKind;
 // The appearance of archived stickers is resolved separately from the dispenser pool.
 const base = {
+    lollipop: ['棒棒糖','1f36d'], chocolate: ['巧克力','1f36b'],
+    ghost: ['鬼魂','1f47b'], candy: ['糖果','1f36c'], pumpkin: ['南瓜灯','1f383'], flashlight: ['手电筒','1f526'],
+    money: ['钱袋','1f4b0'], greedy: ['爱钱黄豆','1f911'],
+    nothing: ['无','1f21a'], dollar: ['美元纸钞','1f4b5'], flyingMoney: ['钱飞走','1f4b8'],
     corn: ['玉米', '1f33d'], hungry: ['饥饿黄豆', '1f641'],
     surprised: ['惊讶脸', '1f62e'],
     chick: ['小鸡', '1f425'], caterpillar: ['虫子', '1f41b'], moon: ['月亮', '1f319'],
@@ -65,6 +69,12 @@ const base = {
     ice: ['冰块', '1f9ca'], gift: ['礼物', '1f381'], bucket: ['铁桶', '1faa3'],
 };
 const derived = {
+    loved:['爱心环绕脸','1f970'], overheated:['热脸','1f975'], teary:['流泪脸','1f622'],
+    frozen: ['冻僵脸','1f976'], calm: ['冷静脸','1f60c'],
+    fishCake: ['鱼板','1f365'], rider: ['骑手','1f3c7'],
+    scream: ['惊恐脸','1f631'], puff: ['烟雾','1f4a8'],
+    startledCat: ['炸毛猫','1f640'], angel: ['天使笑脸','1f607'],
+    plainPumpkin: ['普通南瓜','plain-pumpkin'],
     popcorn: ['爆米花', '1f37f'],
     satisfied: ['满足黄豆', '1f60b'], starstruck: ['星星眼黄豆', '1f929'],
     roasted: ['烤鸡', '1f357'],
@@ -72,12 +82,29 @@ const derived = {
     tulip: ['郁金香', '1f337'], rainbow: ['彩虹', '1f308'], broken_heart: ['破碎爱心', '1f494'],
 };
 const archive = {
+    tap: ['轻点', '1f446'],
+    friedEgg: ['煎蛋', '1f373'], hatchingChick: ['破壳小鸡', '1f423'],
+    rock:['岩石','1faa8'], snowfall:['降雪','1f328'],
+    snowman:['雪人','26c4'], blast:['爆炸','1f4a5'],
+    kelp: ['海带', '1f33f'],
+    rod: ['鱼竿', 'rod-body'],
+    jar: ['天气瓶', '1fad9'], tornado: ['龙卷风', '1f32a'],
+    milk: ['牛奶', '1f95b'],
+    ox: ['普通牛', '1f402'],
+    horse: ['马头', '1f434'], zebra: ['斑马头', '1f993'],
+    slightSmile: ['微笑', '1f642'], alien: ['外星人', '1f47d'], robot: ['机器人', '1f916'],
+    dish: ['卫星天线', '1f4e1'], ufo: ['飞碟', '1f6f8'], cow: ['奶牛', '1f404'], egg: ['鸡蛋', '1f95a'],
     chicken: base.chick, worm: base.caterpillar, sad: base.crying, smile: derived.smiling,
     dog: ['小狗', '1f436'], rabbit: ['兔子', '1f430'], panda: ['熊猫', '1f43c'], frog: ['青蛙', '1f438'],
     butterfly: ['蝴蝶', '1f98b'], flower: ['小花', '1f338'], cloud: ['云朵', '2601'],
     snowflake: ['雪花', '2744'],
 };
+for (const kind of ['tornado','rain_cloud','snowfall','sun']) {
+    const [label,file] = archive[kind] || base[kind];
+    archive['jar_'+kind] = [kind==='sun'?'晴天瓶':label+'瓶','jar-'+file];
+}
 exports.artwork = { ...base, ...derived, ...archive };
+exports.sweets = ['candy','lollipop','chocolate'];
 exports.catalog = Object.fromEntries(Object.entries(exports.artwork).map(([id, [name]]) => [id, name]));
 exports.emojiKinds = Object.keys(exports.artwork);
 exports.baseKinds = Object.keys(base);
@@ -94,7 +121,7 @@ const config_1 = modules["core/config"];
 // A long stem folds when it reaches the available glass height.
 const flowerHeight = (waterings, compact = false) => {
     const available = compact ? config_1.cabinet.tray.height : config_1.arena.height - config_1.roofY;
-    return Math.min((available - 12) / (config_1.arena.radius * 2), 2 ** waterings);
+    return Math.min((available - 12) / (config_1.arena.radius * 2), waterings>0 ? 1.4 : 1);
 };
 exports.flowerHeight = flowerHeight;
 
@@ -126,32 +153,105 @@ function resizeBody(body, x, y) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.findRecipe = exports.stateKeys = exports.reactionRules = void 0;
-const unhappyFaces = ['hungry', 'angry', 'crying'];
-const otherFaces = ['surprised', 'smiling', 'happy', 'satisfied', 'starstruck'];
-const meals = [['roasted', 'satisfied'], ['popcorn', 'starstruck']];
-const { catalog } = modules["emoji/catalog"];
-const feedingRules = [...unhappyFaces, ...otherFaces].flatMap(actor =>
-    meals.map(([ingredient, outcome]) => ({
-        actor, ingredient, effect: 'eat', duration: 720,
-        result: unhappyFaces.includes(actor) ? 'happy' : outcome,
-        name: catalog[actor] + '吃' + catalog[ingredient],
-    }))
-);
+const { catalog,artwork } = modules["emoji/catalog"];
+const yellowFaces = ['hungry','angry','crying','frozen','surprised','smiling','happy','satisfied','starstruck','calm','slightSmile','greedy','scream','angel','loved','overheated','teary'];
+exports.yellowFaces = new Set(yellowFaces);
+// First contact may pass through one intermediate face. The intermediate
+// always advances to the same endpoint, which has no recipe for that item.
+const hotFaces=new Set([...'😠😡😤🤬🥵']);
+const unhappy=new Set([...'🙁😠😡😤🤬😢😭🥶🥵😱🤮']);
+const coolDown=face=>hotFaces.has(face)?'😌':null;
+const feedingPaths={
+    '🧊':['🥶',coolDown], '❄':['🥶',coolDown],
+    '🔥':['😡',face=>face==='🥶'?'🙂':null],
+    '❤':['🥰',face=>hotFaces.has(face)?'😌':['😌','😊','😍'].includes(face)?null:'😊'],
+    '💧':['😭',()=> '😢'], '💢':['🤬',()=> '😤'],
+    '🍎':['😎',()=> '😀'], '🍞':['😎',()=> '😀'], '🐟':['😎',()=> '😀'],
+    '🍗':['😋',face=>unhappy.has(face)?'😄':null],
+    '🍿':['🤩',face=>unhappy.has(face)?'😄':null],
+    '☀':['🥵',face=>['😭','😢'].includes(face)?'😄':null],
+    '🍄':['🤮'], '🌙':['😴'], '⚡':['😵‍💫'], '🍯':['😋'], '🌹':['😍'], '🎈':['🥳']
+};
+exports.faceStep=(face,item)=>{
+    const path=feedingPaths[item];
+    if(!path || face===path[0])return;
+    const first=path[1]?.(face);
+    return first && first!==face ? first : path[0];
+};
+const glyph=kind=>String.fromCodePoint(parseInt(artwork[kind][1],16));
+const faceKeys=new Map(yellowFaces.map(kind=>[glyph(kind),kind]));
+const feedingRules=[];
+for(const actor of yellowFaces){
+    for(const ingredient of ['ice','snowflake','fire','heart','water','sun','roasted','popcorn']){
+        const next=exports.faceStep(glyph(actor),glyph(ingredient));
+        if(!next)continue;
+        const result=faceKeys.get(next);
+        const effect=ingredient==='fire' ? (actor==='frozen'?'thaw':'temper') :
+            ingredient==='ice'||ingredient==='snowflake' ? (result==='frozen'?'freeze':'cool') :
+            ingredient==='roasted'||ingredient==='popcorn'?'eat':ingredient==='heart'?'soothe':'brighten';
+        feedingRules.push({actor,ingredient,result,effect,duration:720,name:catalog[actor]+'遇到'+catalog[ingredient]});
+    }
+}
 exports.reactionRules = [
-    { actor: 'chick', ingredient: 'corn', effect: 'grow', duration: 900, name: '小鸡吃玉米' },
     ...feedingRules,
+    {actor:'snowman',ingredient:'snowflake',result:'snowman',effect:'snowGrow',weather:true,duration:700,name:'雪人积雪长大'},
+    ...yellowFaces.map(ingredient=>({
+        actor:'horse',ingredient,effect:'mount',duration:580,result:'rider',name:'骑马离场'
+    })),
+    {actor:'fish',ingredient:'fire',effect:'fry',duration:760,result:'fishCake',name:'烤鱼板'},
+    {actor:'cat',ingredient:'fishCake',effect:'eat',duration:660,result:'heart_eyes_cat',name:'猫咪吃鱼板'},
+    {actor:'cat',ingredient:'ghost',effect:'scare',duration:660,result:'startledCat',name:'猫咪炸毛'},
+    {actor:'heart_eyes_cat',ingredient:'ghost',effect:'scare',duration:660,result:'startledCat',name:'爱心眼猫受惊'},
+    {actor:'seedling',ingredient:'rain_cloud',effect:'bloom',duration:820,result:'tulip',aquatic:'kelp',name:'雨中开花'},
+    {actor:'tulip',ingredient:'rain_cloud',effect:'elongate',duration:720,name:'雨中长高'},
+    ...[
+        ['cloud','water','rain_cloud'], ['cloud','snowflake','snowfall'],
+        ['cloud','cloud','tornado'],
+        ['water','sun','cloud'],
+        ['snowflake','sun','water'], ['snowflake','snowflake','snowman'],
+        ['snowman','sun','water'], ['lightning','lightning','blast'], ['sun','fire','blast']
+    ].map(([actor,ingredient,result])=>({actor,ingredient,result,weather:true,
+        effect:'brighten',duration:530,name:'天气合成'})),
+    ...[
+        ['fire','water','cloud','steam','水汽升腾'],
+        ['fire','rain_cloud','cloud','steam','雨水灭火'],
+        ['snowflake','fire','water','liquefy','雪花融化'],
+        ['snowman','fire','water','liquefy','雪人融化'],
+        ['snowfall','fire','rain_cloud','liquefy','降雪转雨'],
+        ['ice','fire','water','liquefy','冰块融化'],
+    ].map(([actor,ingredient,result,effect,name])=>({actor,ingredient,result,effect,name,
+        thermal:true,weather:true,duration:effect==='steam'?690:760})),
+    { actor:'slightSmile', ingredient:'ghost', effect:'scare', duration:510, result:'scream', name:'被鬼吓到' },
+    { actor:'slightSmile', ingredient:'scream', effect:'scare', duration:510, result:'scream', name:'惊吓传染' },
+    ...modules['emoji/catalog'].sweets.flatMap(ingredient=>[
+        { actor:'scream', ingredient, effect:'eat', duration:640, result:'slightSmile', name:'糖果安抚' },
+        { actor:'ghost', ingredient, effect:'eat', duration:640, result:'happy', name:'不给糖就捣蛋' },
+    ]),
+    { actor:'pumpkin', ingredient:'ghost', effect:'pumpkinBurst', duration:690, result:'ghost', name:'南瓜放出两只鬼' },
+    ...modules['emoji/catalog'].sweets.map(ingredient=>({
+        actor:'pumpkin', ingredient, effect:'pumpkinBurst', duration:690, result:ingredient, name:'南瓜爆出两份'+catalog[ingredient]
+    })),
+    { actor:'ghost', ingredient:'flashlight', effect:'dispel', duration:620, result:'puff', name:'灯光驱散鬼魂' },
+    { actor:'money', ingredient:'nothing', effect:'break', duration:620, result:'flyingMoney', name:'钱飞走了' },
+    { actor:'dollar', ingredient:'nothing', effect:'break', duration:620, result:'flyingMoney', name:'美元飞走了' },
+    { actor:'greedy', ingredient:'flyingMoney', effect:'chase', duration:540, result:'money', name:'追回钱袋' },
+    { actor:'greedy', ingredient:'money', effect:'eat', duration:680, result:'starstruck', name:'一夜暴富' },
+    { actor:'greedy', ingredient:'nothing', effect:'break', duration:700, result:'crying', name:'两手空空' },
+    { actor:'slightSmile', ingredient:'money', effect:'brighten', duration:650, result:'greedy', name:'见钱眼开' },
+    { actor: 'chick', ingredient: 'corn', effect: 'grow', duration: 900, name: '小鸡吃玉米' },
     { actor: 'corn', ingredient: 'fire', effect: 'roast', duration: 820, result: 'popcorn', name: '玉米爆花' },
     { actor: 'chick', ingredient: 'fire', effect: 'roast', duration: 820, result: 'roasted', name: '小鸡变烤鸡' },
     { actor: 'chick', ingredient: 'caterpillar', effect: 'grow', duration: 900, name: '小鸡吃虫' },
     { actor: 'chick', ingredient: 'moon', effect: 'sleep', duration: 760, name: '小鸡睡觉' },
     { actor: 'turtle', ingredient: 'lightning', effect: 'dash', duration: 2000, name: '闪电乌龟' },
+    { actor:'snail', ingredient:'lightning', effect:'dash', duration:2400, name:'闪电蜗牛' },
     { actor: 'cat', ingredient: 'fish', effect: 'chase', duration: 650, result: 'heart_eyes_cat', name: '猫咪开饭' },
-    { actor: 'angry', ingredient: 'heart', effect: 'soothe', duration: 880, result: 'smiling', name: '情绪治愈' },
-    { actor: 'crying', ingredient: 'sun', effect: 'brighten', duration: 900, result: 'happy', name: '雨过天晴' },
-    { actor: 'seedling', ingredient: 'water', effect: 'bloom', duration: 820, result: 'tulip', name: '植物生长' },
+    { actor: 'cat', ingredient: 'milk', effect: 'drink', duration: 860, result: 'heart_eyes_cat', name: '猫咪喝牛奶' },
+    { actor: 'egg', ingredient: 'fire', effect: 'fry', duration: 760, result: 'friedEgg', name: '煎鸡蛋' },
+    { actor: 'egg', ingredient: 'sun', effect: 'hatch', duration: 1080, result: 'hatchingChick', name: '阳光孵蛋' },
+    { actor: 'seedling', ingredient: 'water', effect: 'bloom', duration: 820, result: 'tulip', aquatic:'kelp', name: '植物生长' },
     { actor: 'tulip', ingredient: 'water', effect: 'elongate', duration: 650, name: '郁金香长高' },
     { actor: 'rain_cloud', ingredient: 'sun', effect: 'rainbow', duration: 1050, result: 'rainbow', name: '彩虹诞生' },
-    { actor: 'ice', ingredient: 'fire', effect: 'melt', duration: 920, name: '冰块融水' },
     { actor: 'snail', ingredient: 'rocket', effect: 'thrust', duration: 1050, name: '火箭蜗牛' },
     { actor: 'heart', ingredient: 'lightning', effect: 'break', duration: 680, result: 'broken_heart', name: '心碎瞬间' },
     { actor: 'gift', ingredient: 'star', effect: 'unwrap', duration: 720, name: '惊喜礼物' },
@@ -186,7 +286,7 @@ const matter_js_1 = __importDefault(modules["matter-js"]);
 const config_1 = modules["core/config"];
 const resizeBody_1 = modules["physics/resizeBody"];
 const portion = config_1.cabinet.tray.width * config_1.cabinet.tray.height * 2 / 3;
-const bucketCapacity = portion / 2;
+const bucketCapacity = config_1.arena.width * config_1.arena.height * .15;
 const floating = new Set(['ice', 'seedling']);
 const trayBottom = config_1.arena.height + config_1.cabinet.tray.height;
 const maxDroplets = 180;
@@ -273,6 +373,7 @@ class Meltwater {
         this.outside = [];
         this.shakeSpray = 0;
         this.carried = new WeakMap();
+        this.bucketCapacity = bucketCapacity;
         this.contact = new WeakMap();
         this.droplets = [];
     }
@@ -376,7 +477,10 @@ class Meltwater {
             if (particle.vy < 0 || (particle.y < surface && particle.y < pool.bottom))
                 continue;
             pool.incoming -= particle.volume;
-            pool.add(particle.volume, particle.x);
+            // Large bucket streams displace the whole pool, not just one column.
+            const local = Math.min(35, particle.volume);
+            pool.add(local, particle.x);
+            if (particle.volume > local) pool.add(particle.volume - local);
             this.droplets[i] = this.droplets[this.droplets.length - 1];
             this.droplets.pop();
         }
@@ -436,24 +540,29 @@ class Meltwater {
         }
         return collected;
     }
-    interact(entity, delta, held, sceneGravity) {
+    interact(entity, delta, held, sceneGravity, buoyant = floating.has(entity.kind), waveHeight) {
         const { body } = entity;
         const { x, y } = body.position;
         const bottom = body.bounds.max.y;
         const previous = this.contact.get(entity);
         const pool = this.poolAt(x, y, !!entity.retained);
-        const surface = pool?.surface(x) ?? Infinity;
+        const surface = waveHeight ?? pool?.surface(x) ?? Infinity;
         const depth = bottom - surface;
         const wet = !!pool && depth > 0 && pool.bottom > surface;
         if (pool && pool.volume > 0 || previous)
             this.contact.set(entity, { bottom, wet });
         if (entity.kind === 'bucket') {
             if (!held)
-                this.releaseContents(entity, delta * 14);
+                this.releaseContents(entity, delta * bucketCapacity / 1150);
             else {
                 const filled = this.carried.get(entity) ?? 0;
-                const allowance = Math.max(0, Math.min(bucketCapacity - filled, delta * 27));
-                const settled = pool && wet ? pool.take(x, allowance) : 0;
+                const allowance = Math.max(0, Math.min(bucketCapacity - filled, delta * bucketCapacity / 1350));
+                const settled = pool && wet ? Math.min(pool.volume, allowance) : 0;
+                if (settled > 0) {
+                    const fraction = 1 - settled / pool.volume;
+                    for (let i=0; i<pool.cells.length; i++) pool.cells[i] *= fraction;
+                    pool.volume -= settled;
+                }
                 const amount = settled + this.scoop(entity, allowance - settled);
                 if (amount > 0)
                     this.carried.set(entity, filled + amount);
@@ -484,7 +593,7 @@ class Meltwater {
         if (!body.isStatic) {
             const immersion = Math.min(1, depth / (bottom - body.bounds.min.y));
             const resistance = Math.exp(-delta * immersion * 0.018);
-            const lift = floating.has(entity.kind) ? delta * immersion * sceneGravity * 0.029 : 0;
+            const lift = buoyant ? delta * immersion * sceneGravity * 0.029 : 0;
             matter_js_1.default.Body.setVelocity(body, {
                 x: body.velocity.x * resistance,
                 y: body.velocity.y * resistance - lift,
@@ -514,13 +623,14 @@ class ReactionEngine {
     constructor() {
         this.water = new Meltwater_1.Meltwater();
     }
-    contact(first, second, world) {
+    contact(first, second, world, rule = ReactionRules_1.findRecipe(first.kind, second.kind)) {
         if (first.cooldown || second.cooldown || first.sleepRemaining || second.sleepRemaining)
             return;
-        const rule = (0, ReactionRules_1.findRecipe)(first.kind, second.kind);
         if (!rule || ((first.isSquare || second.isSquare) && rule.effect !== 'grow' && rule.effect !== 'roast'))
             return;
         const [actor, ingredient] = first.kind === rule.actor ? [first, second] : [second, first];
+        if (rule.effect==='snowGrow' && (actor.reactionCounts?.snowGrow||0)>=3) return;
+        if (rule.effect==='elongate' && actor.reactionCounts?.elongate) return;
         if (rule.effect === 'grow' && ReactionRules_1.isFullChick(actor))
             return;
         const offset = matter_js_1.default.Vector.sub(ingredient.body.position, actor.body.position);
@@ -539,6 +649,10 @@ class ReactionEngine {
             world.remove(ingredient);
             return;
         }
+        if (rule.effect==='thaw' && actor.beforeFreeze) rule={...rule,result:actor.beforeFreeze};
+        if(actor.kind==='snowman' && actor.snowFace && rule.ingredient==='fire'){
+            rule={...rule,result:actor.snowFace,restoreSnow:true,name:'融雪还原表情'};
+        }
         actor.reaction = { rule, elapsed: 0, offset, foodRadius: ingredient.radius };
         if (rule.effect === 'grow') {
             actor.reaction.startRadius = actor.radius;
@@ -547,9 +661,11 @@ class ReactionEngine {
         const sources = new Set(actor.result?.ingredients);
         sources.add(ingredient.kind);
         actor.result = { name: rule.name, ingredients: [...sources] };
-        world.remove(ingredient);
+        if (rule.effect !== 'scare') world.remove(ingredient);
         if (actor.body.isStatic)
             return;
+        if (rule.effect === 'scare')
+            Body.setVelocity(actor.body, { x: -Math.sign(offset.x)*5, y: -8 });
         if (rule.effect === 'dash')
             Body.setVelocity(actor.body, { x: actor.body.position.x < config_1.arena.width / 2 ? 17 : -17, y: -5 });
         if (rule.effect === 'chase')
@@ -571,10 +687,12 @@ class ReactionEngine {
             const count = actor.reactionCounts?.elongate ?? 0;
             const start = (0, flower_1.flowerHeight)(count, compact);
             const progress = reaction?.rule.effect === 'elongate' ? Math.min(1, (reaction.elapsed + delta) / reaction.rule.duration) : 0;
-            const height = start + ((0, flower_1.flowerHeight)(count + 1, compact) - start) * progress;
+            const height = start + ((0, flower_1.flowerHeight)(count + 1, compact) - start) * progress*progress*(3-2*progress);
             const previous = actor.heightScale ?? 1;
-            if (height !== previous)
-                (0, resizeBody_1.resizeBody)(actor.body, 1, height / previous);
+            if (height !== previous) {
+                (0, resizeBody_1.resizeBody)(actor.body, height / previous, height / previous);
+                actor.radius *= height / previous;
+            }
             actor.heightScale = height;
             actor.compactFlower = compact;
         }
@@ -586,6 +704,17 @@ class ReactionEngine {
         const { rule } = reaction;
         const progress = Math.min(1, reaction.elapsed / rule.duration);
         const body = actor.body;
+        if(rule.effect==='snowGrow' || (actor.kind==='snowman' && (rule.result==='water'||rule.restoreSnow))){
+            reaction.startRadius ??= actor.radius;
+            const u=Math.min(1,Math.max(0,(progress-.18)/.82));
+            const target=rule.effect==='snowGrow' ? reaction.startRadius+9 : config_1.arena.radius;
+            const radius=reaction.startRadius+(target-reaction.startRadius)*u*u*(3-2*u);
+            (0, resizeBody_1.resizeBody)(body,radius/actor.radius,radius/actor.radius);
+            actor.radius=radius;
+            const {width,height}=config_1.arena;
+            Body.setPosition(body,{x:Math.max(radius,Math.min(width-radius,body.position.x)),
+                y:Math.max(radius,Math.min(height-radius,body.position.y))});
+        }
         if (rule.effect === 'grow' && !reaction.becomeSquare && progress > 0.58) {
             const { width, height } = config_1.arena;
             const from = reaction.startRadius;
@@ -611,7 +740,7 @@ class ReactionEngine {
         if (progress < 1)
             return;
         actor.reaction = undefined;
-        if (rule.effect === 'roast') {
+        if (rule.effect === 'roast' || rule.effect === 'pumpkinBurst') {
             world.burstFood(actor,rule.result);
             return;
         }
@@ -634,6 +763,14 @@ class ReactionEngine {
                 world.spawn(x, y, (0, catalog_1.randomKind)());
             return;
         }
+        if(rule.effect==='snowCover')actor.snowFace=actor.kind;
+        if(actor.kind==='snowman' && rule.result!=='snowman'){
+            delete actor.snowFace;
+            if(actor.reactionCounts)delete actor.reactionCounts.snowGrow;
+            if(!rule.restoreSnow)delete actor.beforeFreeze;
+        }
+        if (rule.effect==='freeze') actor.beforeFreeze=actor.kind;
+        else if (rule.effect!=='snowCover' && (actor.kind==='frozen'||actor.kind==='🥶')) delete actor.beforeFreeze;
         if ('result' in rule)
             actor.kind = rule.result;
         const counts = actor.reactionCounts ?? (actor.reactionCounts = {});
