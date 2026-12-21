@@ -98,6 +98,7 @@ const world = {
   spawn(x,y,kind,radius=22) {
     if (pieces.size >= 55) world.remove([...pieces.values()].find(p=>p.kind!=='dish'));
     if (kind==='jar') radius=56;
+    if (kind==='rod') radius=Math.max(radius,30);
     const body = Bodies.circle(x,y,radius,{restitution:.52,friction:.08});
     const piece = {body,kind,radius,cooldown:0};
     if (kind==='jar') piece.contents = [];
@@ -146,20 +147,19 @@ function collide({pairs}) {
       captureWeather(jar,weather);
       continue;
     }
+    // A rod is reusable. Never send its contacts to the two-piece fusion engine.
+    if (a.kind==='rod'||b.kind==='rod') {
+      const rod=a.kind==='rod'?a:b;
+      handleRodContact(rod,rod===a?b:a,physics.timing.timestamp);
+      continue;
+    }
     const recipe=sceneRecipe(a.kind,b.kind);
     if (weatherBlocked(recipe)) continue;
     if (hydro && (a.kind==='caterpillar' || b.kind==='caterpillar')) {
       const worm = a.kind==='caterpillar' ? a : b;
       const other = worm===a ? b : a;
-      if (other.kind==='rod' && !worm.rod && !other.bait && !other.catch) {
-        other.bait = worm;
-        worm.rod = other;
-        if (drag?.body===worm.body) releaseDrag();
-        Body.setVelocity(worm.body,{x:2,y:3});
-        continue;
-      }
       if (worm.rod && other.kind==='fish') {
-        if (!other.meal && other.body!==drag?.body && !(other.hookedUntil>physics.timing.timestamp)) {
+        if (!hydro.ice?.solid && !other.meal && !other.reaction && other.body!==drag?.body && !(other.hookedUntil>physics.timing.timestamp)) {
           hookFish(worm.rod,other,physics.timing.timestamp);
           if (!(other.meals>=2)) feedFish(other,worm,wormMeal);
           else world.remove(worm);
@@ -248,12 +248,12 @@ function sceneRecipe(a,b) {
 const moneySlots = ['money','dollar','greedy','nothing','flyingMoney','slightSmile'];
 const hydroSlots = ['water','fish','kelp','cat','rod','caterpillar','bucket','fire','snowflake','ghost','dollar'];
 const catchDollar={actor:'rod',ingredient:'dollar',effect:'cashLift',result:'flyingMoney',duration:390,name:'钓起美元，长翅飞走'};
+const catchBag={...catchDollar,ingredient:'money',name:'钓起钱袋，长翅飞走'};
 function weatherBlocked(rule){
   return regular && !hasTheme('weather') && rule?.weather && !(hasTheme('hydro') && rule.thermal);
 }
 const fishMeal = {actor:'fish',ingredient:'kelp',result:'fish',name:'鱼吃水草长大'};
 const wormMeal = {actor:'fish',ingredient:'caterpillar',result:'fish',name:'鱼吃虫子长大'};
-const baitRule = {actor:'rod',ingredient:'caterpillar',result:'fish',name:'挂饵钓鱼'};
 function isFishMeal(rule){
   return rule===fishMeal || rule===wormMeal || rule?.effect==='kelpMeal';
 }
@@ -264,12 +264,12 @@ function feedFish(fish,food,rule) {
 }
 function hydroRecipe(a,b,themeOnly=true) {
   if ((a==='rod' && b==='dollar') || (b==='rod' && a==='dollar')) return catchDollar;
+  if ((a==='rod' && b==='money') || (b==='rod' && a==='money')) return catchBag;
   if (themeOnly && (a==='rain_cloud' || b==='rain_cloud' || a==='seedling' || b==='seedling')) return;
   if ((a==='fish' && b==='kelp') || (a==='kelp' && b==='fish')) return fishMeal;
   if (a==='caterpillar' || b==='caterpillar') {
     const other = a==='caterpillar' ? b : a;
     if (other==='fish') return wormMeal;
-    if (other==='rod') return baitRule;
   }
   return findRecipe(a,b);
 }
@@ -389,6 +389,28 @@ function swim(piece,now) {
   Body.setAngularVelocity(body,0);
 }
 const fishFlightDuration = 1850;
+function handleRodContact(rod,item,now){
+  if(!hydro || hydro.ice?.solid || rod.bait || rod.catch || item.reaction || item.lift)return;
+  if(item.kind==='caterpillar' && !item.rod){
+    if(drag?.body===item.body)releaseDrag();
+    rod.bait=item;
+    item.rod=rod;
+    rod.castAt=now;
+    const side=Math.sign(item.body.position.x-rod.body.position.x)||-1;
+    Body.setVelocity(item.body,{x:side*2.6,y:1.2});
+  }else if((item.kind==='dollar'||item.kind==='money') && !(item.hookedUntil>now) && !(rod.restUntil>now)){
+    if(drag?.body===item.body)releaseDrag();
+    hookFish(rod,item,now);
+  }
+}
+function rodTip(rod,scaleY=1){
+  const {angle,position}=rod.body;
+  const a=angle+(rod.sway||0);
+  return {
+    x:position.x+rod.radius*(-.59*Math.cos(a)+.84*Math.sin(a)),
+    y:position.y-rod.radius*scaleY*(.59*Math.sin(a)+.84*Math.cos(a))
+  };
+}
 function hookFish(rod,fish,now) {
   rod.catch = fish;
   rod.bite = now;
@@ -397,13 +419,14 @@ function hookFish(rod,fish,now) {
 }
 function moveBait(rod,fish,now) {
   const bait = rod.bait.body;
-  const anchor = rod.body.position;
+  const anchor = rodTip(rod);
   const delta = Matter.Vector.sub(bait.position,anchor);
   const distance = Matter.Vector.magnitude(delta);
   const axis = Matter.Vector.normalise(delta);
   const speed = Matter.Vector.dot(Matter.Vector.sub(bait.velocity,rod.body.velocity),axis);
   // The line pulls when taut and falls slack as the worm swings back.
-  const pull = distance>112 ? Math.min(12,Math.max(0,(distance-112)*.14+speed*.45)) : 0;
+  const length=rod.lineLength;
+  const pull = distance>length ? Math.min(12,Math.max(0,(distance-length)*.14+speed*.45)) : 0;
   if (!bait.isStatic) {
     Body.setVelocity(bait,{x:bait.velocity.x-axis.x*pull,y:bait.velocity.y-axis.y*pull});
   }
@@ -411,7 +434,7 @@ function moveBait(rod,fish,now) {
     Body.setVelocity(rod.body,Matter.Vector.add(rod.body.velocity,Matter.Vector.mult(axis,pull*.16)));
   }
   const pool = reactions.water.mainPool;
-  if (!pool.volume || bait.position.y<waterline(pool,bait.position.x,now)) return;
+  if (now-rod.castAt<280 || !pool.volume || bait.position.y<waterline(pool,bait.position.x,now)) return;
   for (const swimmer of fish) {
     const pos = swimmer.body.position;
     if (swimmer.meal || swimmer.hookedUntil>now || pos.y<waterline(pool,pos.x,now)) continue;
@@ -428,7 +451,7 @@ function updateFishing(now) {
   }
   if(hydro.ice?.solid)return;
   const pool = reactions.water.mainPool;
-  const targets = [...pieces.values()].filter(p=>(p.kind==='fish'||p.kind==='dollar') && !p.reaction && p.body!==drag?.body);
+  const targets = [...pieces.values()].filter(p=>['fish','dollar','money'].includes(p.kind) && !p.reaction && p.body!==drag?.body);
   const fish=targets.filter(p=>p.kind==='fish');
   for (const rod of pieces.values()) {
     if (rod.kind!=='rod') continue;
@@ -437,15 +460,18 @@ function updateFishing(now) {
     const fishing = pool.volume>0 && (Math.abs(y-surface)<rod.radius+12 || (rod.catch && y<surface));
     rod.sway = fishing ? .1*Math.sin(now/340+rod.body.id) : 0;
     if (rod.bait) {
+      const age=now-rod.castAt;
+      rod.sway+=.24*Math.sin(age/78)*Math.exp(-age/430);
+      rod.lineLength=84+58*foodEase(age,100,540);
       moveBait(rod,fish,now);
       continue;
     }
-    if (!fishing || (rod.catch && !targets.includes(rod.catch))) rod.catch = null;
-    if (!fishing || now<rod.restUntil) continue;
+    if (rod.catch && !targets.includes(rod.catch)) rod.catch = null;
+    if ((!fishing && !rod.catch) || now<rod.restUntil) continue;
     if (!rod.catch) {
       const target = targets.find(p=>{
         const pos = p.body.position;
-        if(p.kind==='dollar')return now>=(p.hookedUntil||0) && Math.abs(pos.x-x)<85 &&
+        if(p.kind!=='fish')return now>=(p.hookedUntil||0) && Math.abs(pos.x-x)<85 &&
           pos.y+p.radius>=waterline(pool,pos.x,now)-4 && pos.y-y<160;
         return !p.meal && now>=(p.hookedUntil || 0) && pos.y>=surface &&
           Math.abs(pos.x-x)<75 && pos.y-y<160;
@@ -461,8 +487,9 @@ function updateFishing(now) {
     const dy = y+32-52*t*t-target.position.y;
     Body.setVelocity(target,{x:dx*.11,y:dy*.13});
     if (t===1) {
-      if (rod.catch.kind==='dollar') {
-        rod.catch.reaction={rule:catchDollar,elapsed:0,offset:{x:0,y:0}};
+      if (rod.catch.kind!=='fish') {
+        const rule=rod.catch.kind==='money'?catchBag:catchDollar;
+        rod.catch.reaction={rule,elapsed:0,offset:{x:0,y:0}};
         rod.catch.heading=side;
         Body.setVelocity(target,{x:side*2.2,y:-8});
         Body.setAngularVelocity(target,0);
@@ -473,22 +500,24 @@ function updateFishing(now) {
         Body.setVelocity(target,{x:side*3,y:-6});
         Body.setAngularVelocity(target,.16);
       }
-      hydro.impacts.push({x,time:now,strength:10});
+      if(fishing)hydro.impacts.push({x,time:now,strength:10});
       rod.catch = null;
       rod.restUntil = now+2200;
     }
   }
 }
+function catchPath({x,y,radius,side},elapsed){
+  const t=Math.min(1,elapsed/fishFlightDuration);
+  const flap=Math.sin(elapsed*Math.PI/125);
+  const grow=Math.min(1,elapsed/240);
+  return {t,flap,grow,x:x+side*width*.38*t*t,y:y-(y+radius*3)*(1-(1-t)**2)+5*flap*grow};
+}
 function drawFlyingFish(scaleY) {
   for (const flight of hydro.flights) {
-    const {x,y,radius,side,start} = flight;
-    const elapsed = physics.timing.timestamp-start;
-    const t = elapsed/fishFlightDuration;
-    const flap = Math.sin(elapsed*Math.PI/125);
-    const grow = Math.min(1,elapsed/240);
-    const rise = 1-(1-t)**2;
+    const {radius,side,start} = flight;
+    const {x,y,t,flap,grow}=catchPath(flight,physics.timing.timestamp-start);
     ctx.save();
-    ctx.translate(x+side*width*.38*t*t, y-(y+radius*3)*rise+5*flap*grow);
+    ctx.translate(x,y);
     ctx.scale(-side,scaleY);
     ctx.rotate(.42-.24*t);
     for (const direction of [-1,1]) {
@@ -512,16 +541,38 @@ function drawFishingLines(scaleY) {
   for (const rod of pieces.values()) {
     const endpoint = rod.bait || rod.catch;
     if (!endpoint || !pieces.has(endpoint.body.id)) continue;
-    const {x,y} = rod.body.position;
     const end = endpoint.body.position;
-    const angle = rod.body.angle+rod.sway;
-    const tipX = x+rod.radius*(-.55*Math.cos(angle)+.82*Math.sin(angle));
-    const tipY = y-rod.radius*scaleY*(.55*Math.sin(angle)+.82*Math.cos(angle));
+    const {x:tipX,y:tipY}=rodTip(rod,scaleY);
+    const age=physics.timing.timestamp-(rod.bait?rod.castAt:rod.bite);
+    const cast=foodEase(age,0,rod.bait?240:130);
+    const dx=end.x-tipX,dy=end.y-tipY;
+    const slack=rod.bait?Math.max(0,(rod.lineLength||84)-Math.hypot(dx,dy)):0;
+    const swing=rod.bait?Math.sin(age/110)*Math.exp(-age/600)*15:0;
+    const bow=Math.min(slack*.54,Math.max(0,height-Math.max(tipY,end.y)))+18*(1-cast);
+    const bend=swing-6;
+    // Trace just the deployed part of the curve, keeping the line attached to the tip.
+    const x=tipX+dx*cast+2*cast*(1-cast)*bend;
+    const y=tipY+dy*cast+2*cast*(1-cast)*bow;
     ctx.beginPath();
     ctx.moveTo(tipX,tipY);
-    const slack = rod.bait ? Math.max(0,112-Math.hypot(x-end.x,y-end.y)) : 0;
-    ctx.quadraticCurveTo((tipX+end.x)/2-8,(tipY+end.y)/2+slack*.5,end.x,end.y);
+    ctx.quadraticCurveTo(tipX+cast*(dx/2+bend),tipY+cast*(dy/2+bow),x,y);
     ctx.stroke();
+    if(rod.bait){
+      const pulse=Math.sin(Math.PI*foodEase(age,210,510));
+      ctx.fillStyle='#e69044';
+      ctx.beginPath();
+      ctx.arc(x,y,3.4,0,Math.PI*2);
+      ctx.fill();
+      if(pulse>0){
+        ctx.save();
+        ctx.globalAlpha*=pulse;
+        ctx.strokeStyle='#eba842';
+        ctx.beginPath();
+        ctx.arc(end.x,end.y,endpoint.radius+3+9*foodEase(age,210,510),0,Math.PI*2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
   }
   ctx.restore();
 }
@@ -536,6 +587,20 @@ function updateMoney(now) {
     if (body.isStatic || piece.reaction) continue;
     if (kind==='greedy') chasers.push(piece);
     if (kind!=='flyingMoney') continue;
+    if(piece.castFlight){
+      const flight=piece.castFlight;
+      const pos=catchPath(flight,now-flight.start);
+      if(pos.y < -piece.radius || pos.t>=1){
+        world.remove(piece);
+        continue;
+      }
+      Body.setPosition(body,{x:pos.x,y:Math.max(piece.radius,pos.y)});
+      Body.setVelocity(body,{x:0,y:0});
+      Body.setAngle(body,.16*pos.flap);
+      piece.flightOffset=Math.min(0,pos.y-piece.radius);
+      flying.push(piece);
+      continue;
+    }
     piece.airTime = (piece.airTime || 0)+step;
     if (piece.airTime>=6500) {
       world.remove(piece);
@@ -787,6 +852,8 @@ const refreshSlots = Array.from({length:Math.max(slots.length,regularSlots.lengt
     }
     const targets = [...pieces.values()].filter(p=>{
       if (p.kind==='jar') return !p.contents.length && weatherTypes[kind];
+      if(kind==='caterpillar' && p.kind==='rod')return !p.bait && !p.catch;
+      if(kind==='rod' && p.kind==='caterpillar')return !p.rod && !p.reaction;
       const rule=sceneRecipe(kind,p.kind);
       if (weatherBlocked(rule)) return false;
       if (rule?.effect==='elongate' && p.reactionCounts?.elongate) return false;
@@ -921,6 +988,10 @@ canvas.addEventListener('pointerdown', event => {
   const body = hitBody(point, event.pointerType === 'touch');
   if (!body) return;
   const caught=pieces.get(body.id);
+  if(caught.castFlight){
+    delete caught.castFlight;
+    delete caught.flightOffset;
+  }
   if (caught.ascent) {
     body.collisionFilter.mask=caught.ascent.mask;
     delete caught.ascent;
@@ -1178,6 +1249,7 @@ function drawThermal(piece,t){
   ctx.restore();
 }
 function drawParticipant(piece,spriteScaleY=1,fit=1) {
+  if(piece.flightOffset && piece.kind==='flyingMoney' && !piece.reaction)ctx.translate(0,piece.flightOffset/spriteScaleY);
   const { kind, radius, body, reaction } = piece;
   if (kind==='bucket') return drawBucket(piece);
   if (reaction?.rule===emergeRule) return drawEmergence(piece,spriteScaleY);
@@ -1830,6 +1902,12 @@ function frame(now){
       reactions.advance(p,step,350,world,false);
       if (active && !p.reaction) {
         const rule = active.rule;
+        if(rule.effect==='cashLift' && p.body!==drag?.body){
+          p.castFlight={...p.body.position,radius:p.radius,side:p.heading,start:physics.timing.timestamp};
+        }else{
+          delete p.castFlight;
+          delete p.flightOffset;
+        }
         if(rule.restoreSnow && rain?.kind==='snowfall')rain.hits.add(p.body.id);
         if(rule.thermal){
           delete p.floorHit;
@@ -2245,7 +2323,7 @@ for(const item of themeList)item.button.addEventListener('click',()=>{
 const atlasFaces=new Map();
 const creatorFormulas=[];
 const yellowFaces=modules['reactions/ReactionRules'].yellowFaces;
-const atlasRules=[...modules['reactions/ReactionRules'].reactionRules,emergeRule,fishMeal,wormMeal,baitRule,catchDollar,...jarRules,...ghostRules,...labRules,...snowFaceRules.values(),snowPackRule,...sunshineRules.values()];
+const atlasRules=[...modules['reactions/ReactionRules'].reactionRules,emergeRule,fishMeal,wormMeal,catchDollar,catchBag,...jarRules,...ghostRules,...labRules,...snowFaceRules.values(),snowPackRule,...sunshineRules.values()];
 // Intermediate faces can themselves be fed in the same theme.
 function themeKinds(inputs){
   const kinds=new Set(inputs);
@@ -2271,6 +2349,7 @@ for (const rule of atlasRules) {
   if (rule.effect==='mount' && spaceSlots.includes(rule.ingredient)) row.dataset.space='yes';
   if (rule.actor==='jar' || rule.weather || rule.effect==='rainbow') row.dataset.weather='yes';
   if (moneySlots.includes(rule.actor) && moneySlots.includes(rule.ingredient)) row.dataset.money='yes';
+  if (rule===catchBag) row.dataset.cashRod='yes';
   if (ghostKinds.has(rule.actor) && ghostKinds.has(rule.ingredient)) row.dataset.ghost='yes';
   row.setAttribute('aria-label',rule.name+'，'+artwork[rule.actor][0]+'加'+artwork[rule.ingredient][0]+'得到'+label);
   if (waterKinds.has(rule.actor) && waterKinds.has(rule.ingredient) && !(rule.weather&&!rule.thermal) &&
@@ -2295,6 +2374,7 @@ for (const rule of atlasRules) {
     const result = atlasIcon(kind, label);
     if (rule.effect === 'grow' || rule.effect==='snowGrow' || isFishMeal(rule)) result.style.transform = 'scale(1.22)';
     if (rule.effect === 'elongate') result.style.transform = 'scale(1.4)';
+    if(rule.effect==='cashLift')formula.append(atlasIcon('rod','保留鱼竿'));
     formula.append(result);
     if(rule.actor==='snowman' && rule.ingredient==='fire'){
       const restore=formulaMark('M5 8a9 9 0 1 1-1 6M5 3v5h5M10 11v1m5-1v1m-6 3q3.5 4 7 0');
@@ -2331,6 +2411,17 @@ for (const rule of atlasRules) {
   creatorFormulas.push({inputs:[actor,'water'],outputs:[result],surface:true,formula,label});
 }
 // Non-consuming interactions use a separate pictorial guide, not fusion rules.
+{
+  const row=document.createElement('li'),formula=document.createElement('span');
+  const label='虫子挂在鱼竿上，吸引水里的鱼';
+  row.dataset.hydro='yes';
+  row.setAttribute('aria-label',label);
+  formula.className='formula';
+  formula.append(atlasIcon('rod','鱼竿'),formulaMark('M2 5q2 19 20 10'),atlasIcon('caterpillar','虫饵'));
+  row.append(formula);
+  atlasList.append(row);
+  creatorFormulas.push({inputs:['rod','caterpillar'],outputs:[],formula,label});
+}
 for(const [group,a,b,out,description] of [
   [0,'☀','🌏','orbit','地球围绕太阳公转'],
   [0,'🌏','🌙','orbit','月亮绕地球公转'],
@@ -2593,6 +2684,7 @@ document.querySelector('.atlas-trigger').addEventListener('click', () => {
   for (const row of atlasList.children) {
     if(!regular)row.hidden=!!row.dataset.ghostOnly || row.dataset.lab!==undefined;
     else if(!choices.hidden)row.hidden=false;
+    else if(row.dataset.cashRod)row.hidden=!(hasTheme('money') && hasTheme('hydro'));
     else row.hidden=![...activeThemes].some(flag=>row.dataset[flag]==='yes') &&
       !hasLab(Number(row.dataset.lab)) &&
       !(row.dataset.surface && (hasLab(1)||hasLab(2)||hasLab(4)));
