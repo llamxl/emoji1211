@@ -7,6 +7,7 @@ let reactions = new ReactionEngine();
 let physics;
 let pieces = new Map();
 const art = {};
+artwork.zzz=['睡眠','1f4a4'];
 for (const symbol of labSymbols) {
   artwork[symbol]=[symbol,[...symbol].map(c=>c.codePointAt(0).toString(16)).join('-')];
 }
@@ -153,6 +154,7 @@ function collide({pairs}) {
       handleRodContact(rod,rod===a?b:a,physics.timing.timestamp);
       continue;
     }
+    if(a.sleepRemaining || b.sleepRemaining)continue;
     const recipe=sceneRecipe(a.kind,b.kind);
     if (weatherBlocked(recipe)) continue;
     if (hydro && (a.kind==='caterpillar' || b.kind==='caterpillar')) {
@@ -203,7 +205,7 @@ function collide({pairs}) {
 }
 
 let slots = ['money','nothing','greedy','flyingMoney','jar','tornado'];
-const regularSlots = ['chick','caterpillar','fire','corn','hungry','egg','sun'];
+const regularSlots = ['chick','caterpillar','fire','corn','hungry','egg','sun','moon'];
 const emergeRule = {actor:'hatchingChick',ingredient:'tap',effect:'emerge',
   result:'chick',duration:740,name:'轻点破壳'};
 const weatherSlots = ['jar','cloud','water','snowflake','sun','lightning','fire','slightSmile','ghost','seedling','ice'];
@@ -223,7 +225,17 @@ function seedRecipe(rule,wet=hasStandingWater()){
 // A lab symbol and a named piece can use the same Twemoji asset.
 const labByArt=new Map([...labSymbols].map(k=>[art[k].src,k]));
 const sharedKinds=new Map();
+const extraSleepRules=['cat','turtle','ox','cow','horse','zebra','alien','🧑','🧑‍🚀','🐝','🦋'].map(actor=>({
+  actor,ingredient:'moon',effect:'sleep',duration:760,name:artwork[actor][0]+'入睡'
+}));
+const sleepers=new Map([findRecipe('chick','moon'),...extraSleepRules].map(rule=>[art[rule.actor].src,rule]));
 function sceneRecipe(a,b) {
+  const moon=art[a]?.src===art.moon.src?a:art[b]?.src===art.moon.src?b:null;
+  if(moon){
+    const actor=moon===a?b:a;
+    const sleep=sleepers.get(art[actor]?.src);
+    if(sleep)return {...sleep,actor,ingredient:moon};
+  }
   if(hasTheme('ghost')){
     const rule=ghostRules.find(r=>(r.actor===a && r.ingredient===b) ||
       (r.actor===b && r.ingredient===a));
@@ -576,7 +588,7 @@ function drawFishingLines(scaleY) {
   }
   ctx.restore();
 }
-const spaceSlots = ['dish','ufo','ox','cow','chick','egg','horse','slightSmile'];
+const spaceSlots = ['dish','ufo','ox','cow','chick','egg','horse','slightSmile','moon'];
 const randomKinds = [...new Set([...baseKinds,...regularSlots,...spaceSlots,...hydroSlots,...weatherSlots,...Object.keys(weatherTypes)])];
 const openingKinds = randomKinds.filter(kind=>kind!=='dish' && kind!=='ufo');
 function updateMoney(now) {
@@ -716,7 +728,7 @@ function updateSpace(now) {
   }
   if (elapsed<450) return;
   if (elapsed<1750 && flight.cargo.length<flight.limit && elapsed>=(flight.nextPull || 0)) {
-    const candidates = [...pieces.values()].filter(p=>p!==dish && !p.contents && !p.reaction && !p.meal && p.body!==drag?.body);
+    const candidates = [...pieces.values()].filter(p=>p!==dish && !p.contents && !p.reaction && !p.sleepRemaining && !p.meal && p.body!==drag?.body);
     if (candidates.length) {
       const p = candidates[Math.floor(Math.random()*candidates.length)];
       flight.cargo.push({kind:p.kind, snowFace:p.snowFace, beforeFreeze:p.beforeFreeze, meals:p.meals, radius:p.radius, angle:p.body.angle, ...p.body.position, start:elapsed});
@@ -851,6 +863,7 @@ const refreshSlots = Array.from({length:Math.max(slots.length,regularSlots.lengt
       return;
     }
     const targets = [...pieces.values()].filter(p=>{
+      if(p.sleepRemaining)return false;
       if (p.kind==='jar') return !p.contents.length && weatherTypes[kind];
       if(kind==='caterpillar' && p.kind==='rod')return !p.bait && !p.catch;
       if(kind==='rod' && p.kind==='caterpillar')return !p.rod && !p.reaction;
@@ -1022,7 +1035,7 @@ canvas.addEventListener('pointermove', event => {
     preview.hidden = point.x >= 0;
     if (!preview.hidden) {
       const piece = pieces.get(drag.body.id);
-      preview.src = art[piece.contents?.length ? "jar_"+piece.contents[0] : piece.isSquare ? 'squareChick' : piece.sleepRemaining ? 'sleep' : piece.kind].src;
+      preview.src = art[piece.contents?.length ? "jar_"+piece.contents[0] : piece.isSquare ? 'squareChick' : piece.sleepRemaining && piece.kind==='chick' ? 'sleep' : piece.kind].src;
       preview.style.width = (piece.radius * 2 * canvas.clientWidth / width) + 'px';
       const dock=drag.overBin && piece.kind==='bucket' ? bin.getBoundingClientRect() : null;
       preview.style.left = (dock ? dock.left+dock.width/2 : event.clientX) + 'px';
@@ -1251,6 +1264,31 @@ function drawThermal(piece,t){
 function drawParticipant(piece,spriteScaleY=1,fit=1) {
   if(piece.flightOffset && piece.kind==='flyingMoney' && !piece.reaction)ctx.translate(0,piece.flightOffset/spriteScaleY);
   const { kind, radius, body, reaction } = piece;
+  if(piece.sleepRemaining || reaction?.rule.effect==='sleep'){
+    const t=reaction?foodEase(reaction.elapsed,0,reaction.rule.duration):foodEase(piece.sleepRemaining,0,520);
+    const phase=physics.timing.timestamp/440+body.id;
+    const breath=Math.sin(phase)*.035*t;
+    const chick=art[kind].src===art.chick.src;
+    ctx.save();
+    ctx.rotate(body.angle*(1-t)+.12*t);
+    ctx.scale(1+breath,1+breath);
+    stamp(kind,radius,radius,chick?1-t:1);
+    if(chick)stamp('sleep',radius,radius,t);
+    ctx.restore();
+    if(reaction){
+      const {offset,foodRadius}=reaction;
+      ctx.save();
+      ctx.translate(offset.x*(1-t),offset.y*(1-t)-radius*Math.sin(t*Math.PI));
+      stamp(reaction.rule.ingredient,foodRadius*(1-t));
+      ctx.restore();
+    }
+    if(!chick){
+      const side=body.position.x>width-radius*1.6?-1:1;
+      ctx.translate(side*radius*.84,Math.max(radius*.4-body.position.y/spriteScaleY,-radius*(1+.16*Math.sin(phase))));
+      stamp('zzz',radius*.44,radius*.44,t);
+    }
+    return;
+  }
   if (kind==='bucket') return drawBucket(piece);
   if (reaction?.rule===emergeRule) return drawEmergence(piece,spriteScaleY);
   if (kind==='puff') {
@@ -1301,7 +1339,7 @@ function drawParticipant(piece,spriteScaleY=1,fit=1) {
       const scale=food ? 1-.66*(1-t)**3*Math.cos(12*t) : 1-.48*Math.exp(-5*t)*Math.cos(11*t);
       ctx.scale(scale,scale);
     }
-    stamp(piece.isSquare ? 'squareChick' : piece.sleepRemaining ? 'sleep' : kind, radius, h);
+    stamp(piece.isSquare ? 'squareChick' : kind, radius, h);
     return;
   }
   const { rule, offset } = reaction;
@@ -1552,7 +1590,7 @@ function drawParticipant(piece,spriteScaleY=1,fit=1) {
     stamp(kind, radius, h, 1 - t ** 3);
     return;
   }
-  const next = rule.result || (effect === 'sleep' || effect === 'thrust' ? effect : null);
+  const next = rule.result || (effect === 'thrust' ? effect : null);
   const blend = effect === 'thrust' ? Math.min(mix, (1 - t) / .18) : mix;
   stamp(kind, radius, h, next ? 1 - blend : 1);
   if (!next) return;
@@ -1751,6 +1789,7 @@ function draw() {
   const rect = canvas.getBoundingClientRect();
   const spriteScaleY = rect.height > 0 ? (rect.width / width) / (rect.height / height) : 1;
   ctx.clearRect(0,0,width,height);
+  drawGalaxy(spriteScaleY);
   if (!gameScreen.hidden) drawWeather();
   if (inLab() && !gameScreen.hidden) drawLab();
   if (antenna && !gameScreen.hidden) drawSpace(spriteScaleY);
@@ -2274,7 +2313,7 @@ backButton.addEventListener('click', () => switchMode(false));
 const atlas = document.querySelector('#atlas');
 const atlasList = atlas.querySelector('.atlas-list');
 const stateResults = {
-  grow: ['chick', '小鸡长大'], sleep: ['sleep', '小鸡入睡'],
+  grow: ['chick', '小鸡长大'], sleep: ['zzz', '入睡'],
   elongate: ['tulip', '花茎长高'],
   melt: ['water', '融成积水'], thrust: ['thrust', '蜗牛升空'],
   unwrap: [null, '随机表情']
@@ -2323,7 +2362,7 @@ for(const item of themeList)item.button.addEventListener('click',()=>{
 const atlasFaces=new Map();
 const creatorFormulas=[];
 const yellowFaces=modules['reactions/ReactionRules'].yellowFaces;
-const atlasRules=[...modules['reactions/ReactionRules'].reactionRules,emergeRule,fishMeal,wormMeal,catchDollar,catchBag,...jarRules,...ghostRules,...labRules,...snowFaceRules.values(),snowPackRule,...sunshineRules.values()];
+const atlasRules=[...modules['reactions/ReactionRules'].reactionRules,...extraSleepRules,emergeRule,fishMeal,wormMeal,catchDollar,catchBag,...jarRules,...ghostRules,...labRules,...snowFaceRules.values(),snowPackRule,...sunshineRules.values()];
 // Intermediate faces can themselves be fed in the same theme.
 function themeKinds(inputs){
   const kinds=new Set(inputs);
@@ -2344,6 +2383,7 @@ for (const rule of atlasRules) {
   const [kind, label] = rule.effect==='dash' ? [rule.actor,rule.name] :
     stateResults[rule.effect] || [rule.result, artwork[rule.result][0]];
   const row = document.createElement('li');
+  if(rule.effect==='sleep') row.dataset.sleeper=rule.actor;
   if (ghostRules.includes(rule)) row.dataset.ghostOnly='yes';
   if (rule.group!==undefined) row.dataset.lab=String(rule.group);
   if (rule.effect==='mount' && spaceSlots.includes(rule.ingredient)) row.dataset.space='yes';
@@ -2372,6 +2412,10 @@ for (const rule of atlasRules) {
     atlasIcon(rule.ingredient, ''), formulaMark('M3 12h17m-6-6 6 6-6 6'));
   if (kind) {
     const result = atlasIcon(kind, label);
+    if(rule.effect==='sleep'){
+      formula.append(atlasIcon(rule.actor,''));
+      result.style.width='18px';
+    }
     if (rule.effect === 'grow' || rule.effect==='snowGrow' || isFishMeal(rule)) result.style.transform = 'scale(1.22)';
     if (rule.effect === 'elongate') result.style.transform = 'scale(1.4)';
     if(rule.effect==='cashLift')formula.append(atlasIcon('rod','保留鱼竿'));
@@ -2435,9 +2479,11 @@ for(const [group,a,b,out,description] of [
 ]){
   const row=document.createElement('li');
   row.dataset.lab=String(group);
-  row.setAttribute('aria-label',description);
+  const orbit=out==='orbit';
+  row.setAttribute('aria-label',orbit?'银河环境下'+description:description);
   const formula=document.createElement('span');
   formula.className='formula';
+  if(orbit)formula.append(atlasIcon('🌌','银河环境'),formulaMark('M12 4v16'));
   formula.append(atlasIcon(a,''),formulaMark('M5 12h14M12 5v14'),atlasIcon(b,''),formulaMark('M3 12h17m-6-6 6 6-6 6'));
   if(out==='orbit'){
     const path=document.createElement('span');
@@ -2451,7 +2497,7 @@ for(const [group,a,b,out,description] of [
     formula.append(bud);
   } else formula.append(atlasIcon(out,''));
   row.append(formula);atlasList.append(row);
-  creatorFormulas.push({inputs:[a,b],outputs:art[out]?[out]:[],formula,label:description});
+  creatorFormulas.push({inputs:orbit?['🌌',a,b]:[a,b],outputs:art[out]?[out]:[],formula,label:description});
 }
 const signalRow = document.createElement('li');
 const signalFormula = document.createElement('span');
@@ -2617,7 +2663,7 @@ function showEmoji(button,entry){
 }
 function groupedEmojiIds(index){
   const categories=[
-    ['陆地动物与昆虫',['chick','hatchingChick','🐔','sleep','cat','heart_eyes_cat','startledCat','ox','🐄','horse','zebra','rider','wing','caterpillar','🦋','🐝','snail','thrust','turtle']],
+    ['陆地动物与昆虫',['chick','hatchingChick','zzz','cat','heart_eyes_cat','startledCat','ox','🐄','horse','zebra','rider','wing','caterpillar','🦋','🐝','snail','thrust','turtle']],
     ['水生生物与钓鱼',['fish','🐠','🐡','🐳','🐙','🦈','🐚','🪸','kelp','rod','bucket']],
     ['植物与花朵',['seedling','tulip','🌻','🌹','🌸','🪷','🥀','🌳','🍃','🪵','🍄']],
     ['食物与糖果',['egg','friedEgg','🥩','🧀','🧈','roasted','fishCake','milk','corn','popcorn','🍎','🥧','🍞','🥖','🥐','🥪','🍔','🍕','🍩','🍯','candy','lollipop','chocolate']],
@@ -2640,7 +2686,7 @@ function groupedEmojiIds(index){
 }
 function populateEmojiGrid(){
   const index=buildEmojiIndex();
-  const names={wing:'翅膀',sleep:'睡觉的小鸡',thrust:'火箭蜗牛'};
+  const names={wing:'翅膀',zzz:'睡眠',sleep:'睡觉的小鸡',thrust:'火箭蜗牛'};
   for(const [label,ids] of groupedEmojiIds(index)){
     const group=document.createElement('div');
     group.className='emoji-category';
@@ -2681,9 +2727,18 @@ function changeAtlasMode(byEmoji){
 recipeMode.addEventListener('click',()=>changeAtlasMode(false));
 emojiMode.addEventListener('click',()=>changeAtlasMode(true));
 document.querySelector('.atlas-trigger').addEventListener('click', () => {
+  const available=new Set();
+  if(regular && choices.hidden){
+    for(const item of draft){
+      const outputs=item.lab===undefined?previewThemes.find(t=>t[1]===item.flag)[3]:
+        labRules.filter(r=>r.group===item.lab).map(r=>r.result);
+      for(const k of [...item.inputs,...outputs])if(art[k])available.add(art[k].src);
+    }
+  }
   for (const row of atlasList.children) {
     if(!regular)row.hidden=!!row.dataset.ghostOnly || row.dataset.lab!==undefined;
     else if(!choices.hidden)row.hidden=false;
+    else if(row.dataset.sleeper)row.hidden=!available.has(art.moon.src)||!available.has(art[row.dataset.sleeper].src);
     else if(row.dataset.cashRod)row.hidden=!(hasTheme('money') && hasTheme('hydro'));
     else row.hidden=![...activeThemes].some(flag=>row.dataset[flag]==='yes') &&
       !hasLab(Number(row.dataset.lab)) &&
@@ -2698,7 +2753,7 @@ document.querySelector('.atlas-trigger').addEventListener('click', () => {
 // kinds can reference the same Twemoji file, so compare their artwork IDs.
 const reserveHistory=[
   ...'🌀🧱🏀🌊🌩🌋','jar-1f30a','jar-1f329','jar-1f30b',
-  ...'🎈🍄🌵🐔🌙💧🌧🌱✨🌠💐🍁🍂🍃🪨🍎🐛🪱🌲🌴🪾🌬🌺🍀☘🪴🥥🌼🫧','😶‍🌫️','🥹'
+  ...'🎈🍄🌵🌙💧🌧🌱✨🌠💐🍁🍂🍃🪨🍎🐛🪱🌲🌴🪾🌬🌺🍀☘🪴🥥🌼🫧','😶‍🌫️','🥹'
 ];
 function artworkId(kind){
   return artwork[kind]?.[1] || (kind.startsWith('jar-') ? kind :

@@ -3,7 +3,7 @@
 const labPages = [
   '⭐🔥☄ 👽🚀🛸 👽🌏🪐 🧑🚀🧑‍🚀 🌏🔥☀ 👽🧑🐄 ⭐⭐🌟 🌏⭐🌙 🚀🪐🛰 🔥🚀💥 ☀☀🕳 🐄⭐🌌 🌏💧🌎',
   '🌱💧🌷 🌱🌧🌷 🌷☀🌻 🌷❤🌹 🌷💧🪷 🌳🌷🌸 🌷❄🥀 🌱☀🌳 🌱🌱🌳 🌳🔥🪵 🥀💧🌷',
-  '🌱💧🌷 🌱☀🌳 🐛🍃🦋 🐝🌷🍯 🥚☀🐣 🌷☀🌻 🌻🐝🍯 🐣🐛🐥 🐥🐛🐔 🥚🔥🍳 🍎🔥🥧',
+  '🌱💧🌷 🌱☀🌳 🐛🍃🦋 🐝🌷🍯 🥚☀🐣 🌷☀🌻 🌻🐝🍯 🐣🐛🐥 🥚🔥🍳 🍎🔥🥧',
   '🐟🐚🐠 🐚🐚🪸 🐚🐛🐌 🐚🍞🥐 🐠🐚🐙 🐠🐠🦈 🦈🐟🦈 🦈🐠🦈',
   '', '', // Face recipes are generated below for each theme.
   '🍞🍞🥖 🍞🧈🥐 🍞🍳🥪 🍞🥩🍔 🍞🧀🍕 🍞🍎🥧 🍞🍫🍩 🍞🔥💥'
@@ -156,6 +156,11 @@ function finishLabReaction(p,rule){
   p.emotionBurst=false;
   const now=physics.timing.timestamp;
   const {x,y}=p.body.position;
+  if(p.kind==='🌌'){
+    if(!galaxyActive())reactions.galaxy={x,y,radius:p.radius,start:now};
+    world.remove(p);
+    return;
+  }
   const lucky=[...pieces.values()].find(q=>q!==p && q.kind==='🍀' && !q.reaction && !q.body.isStatic);
   if(lucky){
     world.remove(lucky);
@@ -176,19 +181,67 @@ function finishLabReaction(p,rule){
   if(!p.body.isStatic) Body.setVelocity(p.body,{x:x<width/2?2:-2,y:-5});
   if(p.kind==='☄'){p.hits=0;Body.setVelocity(p.body,{x:x<width/2?10:-10,y:-6})}
   if(p.kind==='💥'){p.exploded=true;labPush(p,15)}
-  if(p.kind==='🌌') for(const q of pieces.values()){
-    if(q!==p&&!q.body.isStatic) Body.setVelocity(q.body,{x:Math.random()*5-2.5,y:-3-Math.random()*3});
-  }
   if(p.kind==='🌙'||p.kind==='🛰'){
     const center=world.spawn(Math.min(width-110,Math.max(110,x)),height*.48,p.kind==='🌙'?'🌏':'🪐');
-    p.orbit={center,phase:-Math.PI/2};
+    if(galaxyActive())p.orbit={center,phase:-Math.PI/2};
   }
 }
 const labCenters=new Set(['🌏','🌎','🪐','☀','🌟','🌙','sun','moon']);
+const orbitBodies=new Set([...labCenters,'⭐','🛰','🧑','🧑‍🚀','🚀','👽','alien']);
+function galaxyActive(){
+  return !!reactions.galaxy && reactions.galaxy.end===undefined;
+}
+const galaxyClose=document.querySelector('.galaxy-close');
+galaxyClose.addEventListener('click',()=>{
+  if(!galaxyActive())return;
+  reactions.galaxy.end=physics.timing.timestamp;
+  galaxyClose.hidden=true;
+  delete reactions.reverseUntil;
+  for(const p of pieces.values()){
+    if(!p.orbit && p.altitude===undefined)continue;
+    p.orbit=null;
+    delete p.altitude;
+    if(!p.body.isStatic)Body.setVelocity(p.body,Matter.Vector.mult(p.body.velocity,.28));
+  }
+});
+function drawGalaxy(scaleY){
+  const g=reactions.galaxy,now=physics.timing.timestamp;
+  const duration=reducedMotion.matches?0:1100;
+  const age=g?now-g.start:0;
+  const hidden=!galaxyActive() || gameScreen.hidden || age<duration*.65;
+  if(galaxyClose.hidden!==hidden)galaxyClose.hidden=hidden;
+  if(!g || gameScreen.hidden)return;
+  const fade=g.end===undefined?1:1-foodEase(now-g.end,0,350);
+  if(!fade){delete reactions.galaxy;return}
+  const t=duration?foodEase(age,80,duration):1;
+  const r=g.radius+(Math.max(width,height/scaleY)*.53-g.radius)*t;
+  ctx.save();
+  ctx.globalAlpha=fade;
+  ctx.translate(g.x+(width/2-g.x)*t,g.y+(height/2-g.y)*t);
+  ctx.scale(1,scaleY);
+  stamp('🌌',r);
+  ctx.restore();
+  if(t<.45)return;
+  ctx.save();
+  ctx.globalAlpha=fade*foodEase(t,.45,1);
+  const sky=ctx.createLinearGradient(0,0,width,height);
+  sky.addColorStop(0,'#101536ec');
+  sky.addColorStop(.52,'#332159bb');
+  sky.addColorStop(1,'#111b40ed');
+  ctx.fillStyle=sky;
+  ctx.fillRect(0,0,width,height);
+  const clock=reducedMotion.matches?0:age*.001;
+  for(let i=1;i<=105;i++){
+    const px=width*((i*.618034)%1),py=height*((i*i*.17321)%1);
+    const light=.75+.25*Math.sin(clock*1.6+i*3.7);
+    weatherDot(px,py,(i%9===0?1.85:.93)*light,i%4?'#f4ecffbd':'#9ddcffc9');
+  }
+  ctx.restore();
+}
 function stepLab(now){
   const list=[...pieces.values()];
   const free=p=>pieces.has(p.body.id)&&!p.reaction&&!p.body.isStatic;
-  const zero=list.some(p=>p.kind==='🌌');
+  const galaxy=galaxyActive();
   const pool=reactions.water.mainPool;
   updateLabParticles(pool,now);
   if(hasLab(1)) gardenGestures(now);
@@ -199,7 +252,7 @@ function stepLab(now){
     if(p.infall && (!(p.pulledUntil>now)||body.isStatic)) {
       p.infall=0;Body.setAngularVelocity(body,0);
     }
-    if(!free(p)){p.orbit=null;p.beam=null;p.altitude=undefined;continue}
+    if(!free(p)||p.sleepRemaining||p.reaction?.rule.effect==="sleep"){p.orbit=null;p.beam=null;p.altitude=undefined;continue}
     if(hasLab(1) && k==='🌳' && r<40 && !p.grown){
       p.grown=true;labResize(p,42);p.popElapsed=60;
     }
@@ -231,10 +284,13 @@ function stepLab(now){
       move(x<r+4?10:x>width-r-4?-10:body.velocity.x,y<r+4?7:y>height-r-4?-7:body.velocity.y-.28);
       Body.setSpeed(body,11);continue;
     }
-    if(k==='🕳'||k==='🌌'){
-      if(age>(k==='🕳'?10000:8000)){world.remove(p);continue}
-      move(0,-.28);Body.setAngularVelocity(body,.038);
-      if(k==='🕳') pullIntoHole(p,list,now);
+    if(k==='🕳'){
+      if(age>10000){world.remove(p);continue}
+      if(galaxy){
+        labPush(p,11);world.remove(p);reactions.reverseUntil=now+2600;continue;
+      }
+      Body.setAngularVelocity(body,.038);
+      pullIntoHole(p,list,now);
       continue;
     }
     if(k==='🛸'){
@@ -248,12 +304,13 @@ function stepLab(now){
       }
       continue;
     }
-    if(hasLab(0) && orbitStep(p,list,now))continue;
-    if(labCenters.has(k) && (hasLab(0)||labSymbols.has(k))){
-      const margin=hasLab(0) ? orbitRadius[k]+22 : 110;
-      const target=Math.max(margin,Math.min(height-margin,p.altitude??=y));
+    if(galaxy && orbitBodies.has(k) && orbitStep(p,list,now))continue;
+    if(galaxy && labCenters.has(k)){
+      const margin=orbitRadius[k]+22;
+      const altitude=p.altitude??=Math.max(margin,Math.min(height-margin,y));
+      const target=altitude+(reducedMotion.matches?0:5*Math.sin(now*.0016+body.id));
       move(body.velocity.x*.96,(target-y)*.06-.28);
-    } else if(zero) move(body.velocity.x,body.velocity.y-.28);
+    }
     if(k==='🤬' && age>2000 && !p.emotionBurst){
       p.emotionBurst=true;labPush(p,16);p.popElapsed=0;
     }
@@ -409,7 +466,6 @@ function drawLab(){
       }
     }
     if(now-p.ink<1550) weatherDot(x,y,75,'rgba(59,37,87,'+.6*(1-(now-p.ink)/1550)+')');
-    if(p.kind==='🌌'){ctx.fillStyle='#55469633';ctx.fillRect(0,0,width,height)}
     if(p.kind==='☄'||p.charge>now){
       for(let i=1;i<8;i++)weatherDot(x-i*p.body.velocity.x*.7,y-i*p.body.velocity.y*.7,10-i,'#ffb34c88');
     }
@@ -489,9 +545,6 @@ function spaceContact(a,b){
       world.remove(q);labResize(p,Math.min(80,p.radius+13));
       p.born=now;p.eaten=(p.eaten||0)+(q.eaten||0)+1;p.popElapsed=0;return true;
     }
-    if(p.kind==='🕳' && q.kind==='🌌'){
-      labPush(p,11);world.remove(p);world.remove(q);reactions.reverseUntil=now+2600;return true;
-    }
     if(earthKind(p.kind) && q.kind==='☄'){
       labPush(p,13);world.remove(q);p.shock=now;p.orbit=null;
       for(const side of [-1,1]){
@@ -500,6 +553,7 @@ function spaceContact(a,b){
       }
       return true;
     }
+    if(!galaxyActive())continue;
     if(((p.kind==='☀'||p.kind==='sun')&&earthKind(q.kind))||(earthKind(p.kind)&&['🌙','moon','🛰','🧑'].includes(q.kind))){
       if(q.orbit?.center!==p)bindLabOrbit(q,p);
       return true;
@@ -573,7 +627,7 @@ function paintGravity(p,now){
   if(p.kind==='🌎'){
     weatherDot(x,y,p.radius+4+Math.sin(now*.005)*2,'#62ccff77');
   }
-  if(p.orbit){
+  if(galaxyActive() && p.orbit){
     const c=p.orbit.center;
     const r=orbitDistance(c,p);
     for(let i=1;i<=8;i++){
@@ -581,9 +635,9 @@ function paintGravity(p,now){
       weatherDot(c.body.position.x+r*Math.cos(a),c.body.position.y+r*Math.sin(a),2.2-i*.17,'#b898dfac');
     }
   }
-  if(labCenters.has(p.kind)){
+  if(galaxyActive() && labCenters.has(p.kind)){
     const r=orbitRadius[p.kind];
-    ctx.setLineDash([3,8]);ctx.strokeStyle='#9784bd66';ctx.lineWidth=1.35;
+    ctx.setLineDash([3,8]);ctx.strokeStyle='#e4d6ff88';ctx.lineWidth=1.35;
     ctx.beginPath();ctx.ellipse(x,y,r,Math.min(r,Math.max(44,Math.min(y,height-y)-22)),0,0,Math.PI*2);ctx.stroke();
   }
   if(p.kind==='🕳'){

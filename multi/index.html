@@ -177,6 +177,10 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
   aspect-ratio: 16/9; padding: min(1.6vw,2.5dvh); border-radius: min(3vw,5dvh);
 }
 .station section { border-radius: 2.2cqw; }
+.galaxy-close { position:absolute; top:3%; right:1.5%; width:clamp(32px,5.2cqw,54px); border-radius:32%; background:#231c4aba; border:1px solid #ffffff80; box-shadow:0 2px 8px #1c103a33; }
+.galaxy-close img { width:72%; }
+.galaxy-close svg { position:absolute; right:-6%; top:-6%; width:44%; border-radius:50%; background:#fff9ed; stroke:#483669; stroke-width:2.6; stroke-linecap:round; }
+.galaxy-close:hover { background:#503985; border-color:white; }
 .tray-row { display:flex; align-items:center; justify-content:center; gap:2cqw; margin:1.2cqw 0 0; }
 .station nav { width: 48%; margin: 0; gap: 1cqw; grid-template-columns: repeat(6,1fr); }
 .refresh-slots { width: clamp(26px,5cqw,48px); border-radius: 30%; color:#665c49; box-shadow:0 .25cqw #d4cdbd; }
@@ -265,6 +269,7 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
 </div>
 <main>
   <section><canvas width="1920" height="860" aria-label="Emoji 碰撞反应区"></canvas><div class="reaction-feed" aria-hidden="true"></div>
+    <button class="galaxy-close" aria-label="关闭银河环境" title="关闭银河环境" hidden><img src="twemoji/1f30c.svg" alt=""><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8m0-8-8 8"/></svg></button>
     <div class="choices" role="group" aria-label="选择一至三个模组" hidden>
       <div class="choice-row">
       <button id="choose" aria-label="选择小鸡"><img src="twemoji/1f425.svg" alt=""></button>
@@ -331,5 +336,5 @@ dialog::backdrop { background: #49423248; backdrop-filter: blur(3px); }
   </div>
 </dialog>
 </div>
-<script src="matter.min.js"></script><script src="reaction-core.js"></script><script src="weather.js"></script><script src="lab.js"></script><script src="play.js?v=rod-2"></script>
+<script src="matter.min.js"></script><script src="reaction-core.js"></script><script src="weather.js"></script><script src="lab.js?v=galaxy-1"></script><script src="play.js?v=galaxy-1"></script>
 </body></html>
