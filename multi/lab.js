@@ -1,7 +1,7 @@
 'use strict';
 // Emoji Lab's active recipes, grouped by tray. Each token is a pair and its result.
 const labPages = [
-  '⭐🔥☄ 👽🚀🛸 👽🌏🪐 🧑🚀🧑‍🚀 🌏🔥☀ 👽🧑🐄 ⭐⭐🌟 🌏⭐🌙 🚀🪐🛰 🔥🚀💥 ☀☀🕳 🐄⭐🌌 🌏💧🌎',
+  '⭐🔥☄ 👽🚀🛸 👽🌏🪐 🌏🔥☀ 🌏⭐🌙 🚀🪐🛰 🔥🚀💥 ☀☀🕳 🐄⭐🌌',
   '🌱💧🌷 🌱🌧🌷 🌷☀🌻 🌷❤🌹 🌷💧🪷 🌳🌷🌸 🌷❄🥀 🌱☀🌳 🌱🌱🌳 🌳🔥🪵 🥀💧🌷',
   '🌱💧🌷 🌱☀🌳 🐛🍃🦋 🐝🌷🍯 🥚☀🐣 🌷☀🌻 🌻🐝🍯 🐣🐛🐥 🥚🔥🍳 🍎🔥🥧',
   '🐟🐚🐠 🐚🐚🪸 🐚🐛🐌 🐚🍞🥐 🐠🐚🐙 🐠🐠🦈 🦈🐟🦈 🦈🐠🦈',
@@ -10,10 +10,11 @@ const labPages = [
 ];
 const labRules=labPages.flatMap((list,page)=>list.split(' ').filter(Boolean).map(token=>{
   const [actor,ingredient,...product]=[...token];
-  return {actor,ingredient,result:product.join(''),page,effect:'fusion',duration:520,name:'实验室合成'};
+  const result=product.join('');
+  return {actor,ingredient,result,page,effect:'fusion',duration:result==='🛸'?760:520,name:result==='🛸'?'飞碟合成后悬停离场':'实验室合成'};
 }));
 const labGroups=[
-  {name:'太空',icon:'🪐',trays:['⭐👽🚀🌏🔥🧑☀🐄🌙💧🛰'],pages:[0]},
+  {name:'太空',icon:'🪐',trays:['⭐👽🚀🌏🔥☀🐄🌙💧🛰'],pages:[0]},
   {name:'植物',icon:'🌷',starter:'🌷',trays:['🌱🌷🌳💧🌧☀❄❤🔥🐟'],pages:[1]},
   {name:'生态',icon:'🐝',trays:['🌱💧☀🐝🐛🍃🥚🍎🔥'],pages:[2]},
   {name:'深海',icon:'🐳',trays:['💧🐟🐡🐳🐚☀🐛🍞⚡'],pages:[3]},
@@ -134,9 +135,6 @@ function labContact(a,b,recipe){
     }
     if(p.kind==='🌵' && q.kind==='🎈'){tapLabPiece(q);return true}
     if(q.body.isStatic) continue;
-    if(p.kind==='🛸' && ['🧑','🧑‍🚀','🐄'].includes(q.kind) && !p.beam){
-      p.beam={target:q,start:now};return true;
-    }
     if((p.kind==='🌵'||(p.kind==='🍄'&&q.body.position.y<p.body.position.y-12)) && !(q.bounced>now)){
       Body.setVelocity(q.body,{x:(q.body.position.x-p.body.position.x)*.1,y:-13});
       p.popElapsed=0;q.bounced=now+350;return true;
@@ -161,6 +159,12 @@ function finishLabReaction(p,rule){
     world.remove(p);
     return;
   }
+  if(p.kind==='🕳'){
+    if(!p.hole)pinHole(p);
+    p.born=now;
+    p.radius=42;
+    return;
+  }
   const lucky=[...pieces.values()].find(q=>q!==p && q.kind==='🍀' && !q.reaction && !q.body.isStatic);
   if(lucky){
     world.remove(lucky);
@@ -175,28 +179,117 @@ function finishLabReaction(p,rule){
   p.charge=0;
   p.nextFruit=now+3600;
   if(hasLab(1))p.pollen=now;
-  const sizes={'😠':27,'😤':34,'😡':43,'🤬':52,'😍':30,'🥰':36,'😭':34,'🪐':35,'🌟':36,'🕳':42,'☄':16,'🛸':36,'🌳':42,'🦈':35,'🐳':37};
+  const sizes={'😠':27,'😤':34,'😡':43,'🤬':52,'😍':30,'🥰':36,'😭':34,'🪐':35,'☄':16,'🛸':46,'🌳':42,'🦈':35,'🐳':37};
   const grow=rule.actor===rule.result && '🐥🐟🐛🍄🐡🦈'.includes(p.kind);
   labResize(p,grow?Math.min(55,p.radius+8):sizes[p.kind]||22);
+  if(p.kind==='🛸'){
+    delete p.popElapsed;
+    p.body.collisionFilter.mask=0;
+    p.dir=x<width/2?1:-1;
+    Body.setAngle(p.body,0);
+    Body.setAngularVelocity(p.body,0);
+    return;
+  }
   if(!p.body.isStatic) Body.setVelocity(p.body,{x:x<width/2?2:-2,y:-5});
   if(p.kind==='☄'){p.hits=0;Body.setVelocity(p.body,{x:x<width/2?10:-10,y:-6})}
   if(p.kind==='💥'){p.exploded=true;labPush(p,15)}
   if(p.kind==='🌙'||p.kind==='🛰'){
     const center=world.spawn(Math.min(width-110,Math.max(110,x)),height*.48,p.kind==='🌙'?'🌏':'🪐');
-    if(galaxyActive())p.orbit={center,phase:-Math.PI/2};
+    if(galaxyActive())bindLabOrbit(p,center,-Math.PI/2);
   }
 }
-const labCenters=new Set(['🌏','🌎','🪐','☀','🌟','🌙','sun','moon']);
-const orbitBodies=new Set([...labCenters,'⭐','🛰','🧑','🧑‍🚀','🚀','👽','alien']);
+const labCenters=new Set(['🌏','🪐','☀','🌙','sun','moon']);
+const orbitBodies=new Set([...labCenters,'⭐','🛰','🚀','👽','alien']);
 function galaxyActive(){
   return !!reactions.galaxy && reactions.galaxy.end===undefined;
+}
+function startWeightlessness(hole,now){
+  const duration=8000+Math.random()*4000;
+  reactions.weightless={start:now,end:now+duration,...hole.body.position};
+}
+function canDrift(p){
+  return !p.body.isStatic && !p.hole && !p.ascent && !p.lift && !p.castFlight &&
+    !['🛸','☄','🎈','flyingMoney','rider','puff'].includes(p.kind) &&
+    !hydro?.ice?.trapped.has(p.body.id);
+}
+function endWeightlessness(){
+  if(!reactions.weightless)return;
+  delete reactions.weightless;
+  for(const p of pieces.values()){
+    if(p.orbit?.temporary)p.orbit=null;
+    if(labCenters.has(p.kind)){
+      // Re-anchor near the new position instead of snapping back across the arena.
+      delete p.altitude;
+      if(!p.body.isStatic && !p.orbit){
+        Body.setVelocity(p.body,Matter.Vector.mult(p.body.velocity,.48));
+        Body.setAngularVelocity(p.body,p.body.angularVelocity*.4);
+      }
+      continue;
+    }
+    if(p.orbit || !canDrift(p))continue;
+    const v=p.body.velocity;
+    Body.setVelocity(p.body,{x:v.x*.55,y:Math.max(1,v.y*.5)});
+    Body.setAngularVelocity(p.body,p.body.angularVelocity*.5);
+  }
+}
+function applyWeightlessness(now){
+  const field=reactions.weightless;
+  if(!field)return;
+  if(now>=field.end || !galaxyActive()){endWeightlessness();return}
+  for(const p of pieces.values()){
+    if(p.orbit || !canDrift(p))continue;
+    const b=p.body;
+    // Cancel gravity only for free bodies. Flight paths and orbits control their own velocity.
+    b.force.y-=b.mass*physics.gravity.y*physics.gravity.scale;
+    if(p.driftStart!==field.start){
+      p.driftStart=field.start;
+      const direction=b.position.y<height*.25?1:-1;
+      Body.setVelocity(b,{x:b.velocity.x*.45+(Math.random()-.5)*3.4,
+        y:b.velocity.y*.2+direction*(1.4+Math.random()*1.6)});
+      Body.setAngularVelocity(b,(Math.random()-.5)*.065);
+    }
+    const phase=now*.0015+b.id*2.4;
+    const dragCompensation=b.frictionAir*.78;
+    Body.setVelocity(b,{
+      x:b.velocity.x*(1+dragCompensation)+.009*Math.cos(phase),
+      y:b.velocity.y*(1+dragCompensation)+.009*Math.sin(phase)
+    });
+    Body.setAngularVelocity(b,b.angularVelocity*.998+.00028*Math.sin(phase*.6));
+  }
+}
+function drawWeightlessness(now,scaleY){
+  const field=reactions.weightless;
+  if(!field)return;
+  const remaining=(field.end-now)/(field.end-field.start);
+  ctx.save();
+  if(!reducedMotion.matches){
+    ctx.save();
+    ctx.translate(field.x,field.y);
+    ctx.scale(1,scaleY);
+    const reach=Math.hypot(Math.max(field.x,width-field.x),Math.max(field.y,height-field.y)/scaleY);
+    for(let i=0;i<3;i++){
+      const t=(now-field.start-i*130)/950;
+      if(t<0||t>1)continue;
+      ctx.globalAlpha=.85*(1-t);
+      ctx.lineWidth=1+5*(1-t);
+      ctx.strokeStyle=i===1?'#bcabff':'#a4f6ff';
+      ctx.beginPath();ctx.arc(0,0,reach*(1-(1-t)**2),0,Math.PI*2);ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.lineWidth=3*scaleY;
+  ctx.lineCap='round';
+  ctx.strokeStyle=remaining<.18?'#ffe6ad':'#92ecff';
+  ctx.beginPath();ctx.moveTo(width*.5-width*.17*remaining,height-9*scaleY);
+  ctx.lineTo(width*.5+width*.17*remaining,height-9*scaleY);ctx.stroke();
+  ctx.restore();
 }
 const galaxyClose=document.querySelector('.galaxy-close');
 galaxyClose.addEventListener('click',()=>{
   if(!galaxyActive())return;
   reactions.galaxy.end=physics.timing.timestamp;
+  endWeightlessness();
   galaxyClose.hidden=true;
-  delete reactions.reverseUntil;
   for(const p of pieces.values()){
     if(!p.orbit && p.altitude===undefined)continue;
     p.orbit=null;
@@ -249,10 +342,12 @@ function stepLab(now){
     Matter.Vector.magnitude(Matter.Vector.sub(q.body.position,p.body.position))<limit);
   for(const p of list){
     const {body,kind:k,radius:r}=p;
-    if(p.infall && (!(p.pulledUntil>now)||body.isStatic)) {
-      p.infall=0;Body.setAngularVelocity(body,0);
+    if(k==='🕳'){
+      if(!p.hole)pinHole(p);
+      stepHole(p,list,now);
+      continue;
     }
-    if(!free(p)||p.sleepRemaining||p.reaction?.rule.effect==="sleep"){p.orbit=null;p.beam=null;p.altitude=undefined;continue}
+    if(!free(p)||p.sleepRemaining||p.reaction?.rule.effect==="sleep"){p.orbit=null;p.altitude=undefined;continue}
     if(hasLab(1) && k==='🌳' && r<40 && !p.grown){
       p.grown=true;labResize(p,42);p.popElapsed=60;
     }
@@ -260,10 +355,7 @@ function stepLab(now){
     const age=now-(p.born??=now);
     const phase=body.id+now*.003;
     const move=(vx,vy)=>Body.setVelocity(body,{x:vx,y:vy});
-    if(hasLab(0) && (p.pulledUntil>now || reactions.reverseUntil>now)){
-      if(!(p.pulledUntil>now)) move(body.velocity.x,Math.max(-5,body.velocity.y-.6));
-      continue;
-    }
+    if(k==='🛸'){updateLabSaucer(p,list,now);continue}
     if(p.lift && (!pieces.has(p.lift.body.id)||p.lift.kind!=='🎈')) p.lift=null;
     if(k==='🎈'){
       if(p.load && (!free(p.load)||p.load.lift!==p)) {p.load.lift=null;p.load=null}
@@ -277,6 +369,7 @@ function stepLab(now){
     if(p.lift)continue;
     if(p.charge>now && body.speed>0) Body.setSpeed(body,12);
     if(k==='☄'){
+      recordCometTrail(p,now);
       if(x<r+4||x>width-r-4||y<r+4||y>height-r-4){
         if(!(p.bounced>now)){p.hits=(p.hits||0)+1;p.bounced=now+160}
         if(p.hits>=5){labPush(p,4);world.remove(p);continue}
@@ -284,32 +377,13 @@ function stepLab(now){
       move(x<r+4?10:x>width-r-4?-10:body.velocity.x,y<r+4?7:y>height-r-4?-7:body.velocity.y-.28);
       Body.setSpeed(body,11);continue;
     }
-    if(k==='🕳'){
-      if(age>10000){world.remove(p);continue}
-      if(galaxy){
-        labPush(p,11);world.remove(p);reactions.reverseUntil=now+2600;continue;
-      }
-      Body.setAngularVelocity(body,.038);
-      pullIntoHole(p,list,now);
-      continue;
-    }
-    if(k==='🛸'){
-      if(!p.dir||x<r+6||x>width-r-6)p.dir=x<width/2?1:-1;
-      move(p.dir*1.6,(90+10*Math.sin(phase)-y)*.07-.28);
-      if(p.beam){
-        const q=p.beam.target;
-        if(!free(q))p.beam=null;
-        else if(now-p.beam.start>1150){world.remove(q);p.beam=null}
-        else Body.setVelocity(q.body,{x:(x-q.body.position.x)*.12,y:(y-q.body.position.y)*.12});
-      }
-      continue;
-    }
-    if(galaxy && orbitBodies.has(k) && orbitStep(p,list,now))continue;
-    if(galaxy && labCenters.has(k)){
+    if(galaxy && (orbitBodies.has(k) || (reactions.weightless && canDrift(p))) && orbitStep(p,list,now))continue;
+    if(galaxy && !reactions.weightless && labCenters.has(k)){
       const margin=orbitRadius[k]+22;
       const altitude=p.altitude??=Math.max(margin,Math.min(height-margin,y));
       const target=altitude+(reducedMotion.matches?0:5*Math.sin(now*.0016+body.id));
-      move(body.velocity.x*.96,(target-y)*.06-.28);
+      move(body.velocity.x*.96,Math.max(-4,Math.min(4,(target-y)*.06))-.28);
+      Body.setAngularVelocity(body,body.angularVelocity*.94);
     }
     if(k==='🤬' && age>2000 && !p.emotionBurst){
       p.emotionBurst=true;labPush(p,16);p.popElapsed=0;
@@ -433,6 +507,53 @@ function drawLabWater(pool,now){
   }
   ctx.restore();
 }
+const cometLifetime=270;
+function recordCometTrail(p,now){
+  const trails=reactions.cometTrails??=new Map();
+  const id=p.body.id;
+  const {x,y}=p.body.position;
+  let trail=trails.get(id);
+  const last=trail?.at(-1);
+  if(!last || now-last.time>40 || Math.hypot(x-last.x,y-last.y)>36){
+    trail=[];
+    trails.set(id,trail);
+  }
+  trail.push({x,y,time:now,r:p.radius});
+}
+function drawCometTrails(now,scaleY){
+  if(!reactions.cometTrails)return;
+  const lifetime=reducedMotion.matches?90:cometLifetime;
+  ctx.save();
+  ctx.scale(1,scaleY);
+  ctx.lineCap='round';
+  for(const [id,trail] of reactions.cometTrails){
+    while(trail.length && now-trail[0].time>lifetime)trail.shift();
+    if(!trail.length){reactions.cometTrails.delete(id);continue}
+    // Follow actual positions on both sides of a bounce.
+    for(const [color,size,alpha] of [['#356dff',2.35,.14],['#137cff',1.58,.68],['#65d7ff',.94,.94],['#e1fbff',.42,.92]]){
+      ctx.strokeStyle=color;
+      for(let i=1;i<trail.length;i++){
+        const a=trail[i-1],b=trail[i];
+        const u=1-(now-b.time)/lifetime;
+        ctx.globalAlpha=alpha*u;
+        ctx.lineWidth=b.r*size*u;
+        ctx.beginPath();
+        ctx.moveTo(a.x,a.y/scaleY);
+        ctx.lineTo(b.x,b.y/scaleY);
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+}
+function drawCometCore(r){
+  const glow=ctx.createRadialGradient(0,0,r*.72,0,0,r*1.8);
+  glow.addColorStop(0,'#6deaff');
+  glow.addColorStop(.36,'#298dffbb');
+  glow.addColorStop(1,'#246dff00');
+  weatherDot(0,0,r*1.8,glow);
+  weatherDot(0,0,r,'#fff');
+}
 function drawLab(){
   const now=physics.timing.timestamp;
 
@@ -448,10 +569,6 @@ function drawLab(){
     ctx.save();
     if(hasLab(0)) paintGravity(p,now);
     if(hasLab(1)) paintGarden(p,now);
-    if(p.beam){
-      const q=p.beam.target.body.position;
-      ctx.fillStyle='#5de5ab73';ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(q.x-26,q.y+15);ctx.lineTo(q.x+26,q.y+15);ctx.fill();
-    }
     if(p.load){
       const q=p.load.body.position;
       ctx.strokeStyle='#bb977d';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(q.x,q.y);ctx.stroke();
@@ -466,7 +583,7 @@ function drawLab(){
       }
     }
     if(now-p.ink<1550) weatherDot(x,y,75,'rgba(59,37,87,'+.6*(1-(now-p.ink)/1550)+')');
-    if(p.kind==='☄'||p.charge>now){
+    if(p.kind!=='☄' && p.charge>now){
       for(let i=1;i<8;i++)weatherDot(x-i*p.body.velocity.x*.7,y-i*p.body.velocity.y*.7,10-i,'#ffb34c88');
     }
     ctx.restore();
@@ -499,10 +616,112 @@ function drawBreadFusion(piece,t){
     weatherDot(x,y,2.8*pop,i%3?'#e3a045':'#f9d58c');
   }
 }
+function updateLabSaucer(p,list,now){
+  const {body,radius:r}=p;
+  const {x,y}=body.position;
+  const age=now-p.born;
+  const eligible=q=>q && pieces.has(q.body.id) && ['🐄','cow'].includes(q.kind) &&
+    !q.body.isStatic && !q.reaction && !q.lift && !q.sleepRemaining && !hydro.ice?.trapped.has(q.body.id);
+  if(p.scan && !p.scan.cargo && !eligible(p.scan.target))delete p.scan;
+  if(!p.scan && age<2700){
+    let nearest,dist=Infinity;
+    for(const q of list){
+      if(!eligible(q)||list.some(s=>s.scan?.target===q))continue;
+      const d=Math.hypot(q.body.position.x-x,q.body.position.y-y);
+      if(d<dist){nearest=q;dist=d}
+    }
+    if(nearest)p.scan={target:nearest};
+  }
+  const scan=p.scan;
+  const aim=scan?.target?.body.position;
+  const tx=aim?Math.max(r,Math.min(width-r,aim.x)):x;
+  const dx=tx-x;
+  const altitude=height*.21+6*Math.sin(age*.004);
+  if(aim && scan.start===undefined && Math.abs(dx)<32 && Math.abs(y-altitude)<24 && aim.y>y+r){
+    scan.start=now;
+  }
+  if(aim && scan.start!==undefined && now-scan.start>=650){
+    const cow=scan.target;
+    scan.cargo={...aim,kind:cow.kind,angle:cow.body.angle,radius:cow.radius,start:now};
+    world.remove(cow);
+    delete scan.target;
+  }
+  const leave=scan?Math.min(p.born+6000,Math.max(p.born+3000,(scan.start??now)+2150)):p.born+3000;
+  if(now>=leave && (!scan?.cargo || now-scan.cargo.start>=1100)){
+    const dir=x<width/2?1:-1;
+    (reactions.saucerExits??=[]).push({x,y,r,angle:body.angle,dir,start:now});
+    world.remove(p);
+    return;
+  }
+  const windup=foodEase(now,leave-300,leave);
+  if(x<r+6||x>width-r-6)p.dir=x<width/2?1:-1;
+  const vx=scan?Math.max(-16,Math.min(16,dx*.12)):p.dir*.8;
+  Body.setVelocity(body,{x:vx-p.dir*windup*1.8,y:Math.max(-10,Math.min(6,(altitude+windup*12-y)*.09))-.28});
+  Body.setAngle(body,-Math.PI/15+vx*.012+.045*Math.sin(age*.005));
+  Body.setAngularVelocity(body,0);
+}
+function drawLabSaucer(p,scaleY){
+  const {body,radius:r,scan}=p;
+  const {x,y}=body.position;
+  const now=physics.timing.timestamp;
+  if(scan?.start!==undefined){
+    ctx.save();
+    ctx.scale(1,1/scaleY);
+    drawBeam(0,10*scaleY,now-scan.start,2100,height-y);
+    if(scan.cargo){
+      ctx.translate(-x,-y);
+      drawLiftedCargo(scan.cargo,x,y,scaleY,now);
+    }
+    ctx.restore();
+  }
+  const pulse=scan?.cargo?Math.sin(Math.PI*foodEase(now-scan.cargo.start,800,1190)):0;
+  ctx.rotate(body.angle);
+  stamp('ufoBody',r*(1+.13*pulse));
+}
+function drawSaucerExits(scaleY){
+  const exits=reactions.saucerExits;
+  if(!exits?.length)return;
+  const now=physics.timing.timestamp;
+  reactions.saucerExits=exits.filter(s=>now-s.start<900);
+  for(const s of reactions.saucerExits){
+    const t=(now-s.start)/900,travel=t*t;
+    const x=s.x+((s.dir>0?width+2*s.r:-2*s.r)-s.x)*travel;
+    const y=s.y-(s.y+2*s.r*scaleY)*travel;
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(1,scaleY);
+    ctx.rotate(s.angle-(s.angle+.2+s.dir*.38)*foodEase(t,0,.42));
+    const r=s.r*(1-.48*travel);
+    if(!reducedMotion.matches){
+      for(let i=1;i<=6;i++){
+        weatherDot(-s.dir*i*16*t,r*.2+i*3*t,4-i*.45,'#56cce898');
+      }
+    }
+    stamp('ufoBody',r);
+    ctx.restore();
+  }
+}
 function drawLabFusion(piece,t){
   const {body,radius,reaction}=piece;
   const {rule,offset,foodRadius}=reaction;
   if(rule.actor==='🍞')return drawBreadFusion(piece,t);
+  if(rule.result==='🛸'){
+    const pull=foodEase(t,0,.58),appear=foodEase(t,.42,.78);
+    const arc=Math.sin(pull*Math.PI);
+    const size=radius*(1-.48*pull);
+    stamp(piece.kind,size,size,1-appear);
+    ctx.save();
+    ctx.translate(offset.x*(1-pull),offset.y*(1-pull)-34*arc);
+    ctx.rotate(arc*.65);
+    stamp(rule.ingredient,foodRadius*(1-.48*pull),foodRadius*(1-.48*pull),1-appear);
+    ctx.restore();
+    const flash=Math.sin(appear*Math.PI);
+    if(!reducedMotion.matches)weatherDot(0,0,38*flash,'#96efffa0');
+    const r=46*(appear+.2*Math.sin(Math.PI*foodEase(t,.55,1)));
+    ctx.rotate(-Math.PI/15*appear);
+    stamp('ufoBody',r,r,appear);
+    return;
+  }
   const pull=foodEase(t,0,.62), reveal=foodEase(t,.48,.9);
   ctx.save();
   ctx.rotate(body.angle*(1-pull));
@@ -513,49 +732,76 @@ function drawLabFusion(piece,t){
   ctx.rotate(.55*Math.sin(Math.PI*pull));
   if(!reaction.fromRain)stamp(rule.ingredient,foodRadius*(1-.65*pull),foodRadius*(1-.65*pull),1-reveal);
   ctx.restore();
+  if(rule.result==='🕳'){
+    const r=29.4*reveal;
+    ctx.save();
+    ctx.globalAlpha*=Math.sin(Math.PI*reveal);
+    ctx.strokeStyle='#a788ff';ctx.lineWidth=2;
+    ctx.beginPath();ctx.ellipse(0,0,64-34*reveal,30-15*reveal,0,0,2*Math.PI);ctx.stroke();
+    ctx.restore();
+    stamp('🕳',r,r,reveal);
+    return;
+  }
   const burst=Math.sin(Math.PI*reveal);
-  const size=radius*(.5+.5*reveal+.38*burst);
+  const size=(rule.result==='☄'?16:radius)*(.5+.5*reveal+.38*burst);
   stamp(rule.result,size,size,reveal);
   const colors=['#9385de','#88be65','#ffad43','#58bdd7','#fa887f','#ffb937','#e59563','#78abdc'];
   for(let i=0;i<7;i++){
     const angle=i*2*Math.PI/7+t*.6;
     const d=radius*(.8+reveal);
-    weatherDot(Math.cos(angle)*d,Math.sin(angle)*d,2.7*burst,colors[rule.page]);
+    weatherDot(Math.cos(angle)*d,Math.sin(angle)*d,2.7*burst,rule.result==='☄'?'#59caff':colors[rule.page]);
   }
 }
 
 
 // Orbital constraints keep satellites movable, even while their parent is dragged.
-const orbitRadius={sun:155,moon:61,'☀':155,'🌏':82,'🌎':82,'🪐':115,'🌙':61,'🌟':108};
-const earthKind=k=>k==='🌏'||k==='🌎';
+const orbitRadius={sun:155,moon:61,'☀':155,'🌏':82,'🪐':115,'🌙':61};
+const orbitCapacity={sun:5,moon:2,'☀':5,'🌏':3,'🪐':4,'🌙':2};
+const earthKind=k=>k==='🌏';
 function orbitDistance(c,p){
-  if(earthKind(c.kind) && p.kind==='🧑') return c.radius+p.radius+1;
   if(earthKind(c.kind) && p.kind==='🛰') return 58;
   return orbitRadius[c.kind];
 }
-function bindLabOrbit(p,c){
-  const d=Matter.Vector.sub(p.body.position,c.body.position);
-  p.orbit={center:c,phase:Math.atan2(d.y,d.x)};
+function orbitMembers(c){
+  const members=[];
+  for(const p of pieces.values()){
+    if(p.orbit?.center===c && !p.body.isStatic && !p.reaction)members.push(p);
+  }
+  return members;
+}
+// One clock per host keeps satellites on the inner and outer paths from overtaking.
+function orbitAngle(c,now){
+  const seed=c.body.id*2.39996;
+  const speed=186/orbitRadius[c.kind]*(1+.08*Math.sin(seed));
+  const t=now/1000;
+  return speed*(t+.15*Math.sin(t+seed)+.035*Math.sin(1.7*t-seed));
+}
+function bindLabOrbit(p,c,entry){
+  if(p.orbit || p.body.isStatic || p.reaction || c.reaction || !galaxyActive())return false;
+  const members=orbitMembers(c),limit=orbitCapacity[c.kind];
+  if(!limit || members.length>=limit)return false;
+  const now=physics.timing.timestamp;
+  const angle=orbitAngle(c,now);
+  const dx=p.body.position.x-c.body.position.x,dy=p.body.position.y-c.body.position.y;
+  const approach=entry??Math.atan2(dy,dx);
+  // Keep occupied positions stable and choose the closest vacant position.
+  const origin=members[0]?.orbit.origin??(approach-angle);
+  const occupied=new Set(members.map(q=>q.orbit.slot));
+  let slot=0,best=-Infinity;
+  for(let i=0;i<limit;i++){
+    if(occupied.has(i))continue;
+    const score=Math.cos(origin+angle+i*2*Math.PI/limit-approach);
+    if(score>best){slot=i;best=score}
+  }
+  const offset=origin+slot*2*Math.PI/limit;
+  p.orbit={center:c,origin,slot,offset,phase:angle+offset,temporary:!orbitBodies.has(p.kind)};
+  return true;
 }
 function spaceContact(a,b){
-  const now=physics.timing.timestamp;
+  if(!galaxyActive())return false;
   for(const [p,q] of [[a,b],[b,a]]){
-    if(p.kind==='🕳' && q.kind==='🕳'){
-      if(q.body.isStatic) continue;
-      world.remove(q);labResize(p,Math.min(80,p.radius+13));
-      p.born=now;p.eaten=(p.eaten||0)+(q.eaten||0)+1;p.popElapsed=0;return true;
-    }
-    if(earthKind(p.kind) && q.kind==='☄'){
-      labPush(p,13);world.remove(q);p.shock=now;p.orbit=null;
-      for(const side of [-1,1]){
-        const bit=world.spawn(p.body.position.x+side*32,p.body.position.y,'⭐',13);
-        Body.setVelocity(bit.body,{x:side*8,y:-7});
-      }
-      return true;
-    }
-    if(!galaxyActive())continue;
-    if(((p.kind==='☀'||p.kind==='sun')&&earthKind(q.kind))||(earthKind(p.kind)&&['🌙','moon','🛰','🧑'].includes(q.kind))){
-      if(q.orbit?.center!==p)bindLabOrbit(q,p);
+    if(((p.kind==='☀'||p.kind==='sun')&&earthKind(q.kind))||(earthKind(p.kind)&&['🌙','moon','🛰'].includes(q.kind))){
+      if(!q.orbit)bindLabOrbit(q,p);
       return true;
     }
   }
@@ -567,12 +813,13 @@ function orbitStep(p,list,now){
   if(!p.orbit){
     let best=Infinity,host;
     for(const c of list){
-      if(c===p||!labCenters.has(c.kind)||c.reaction||c.pulledUntil>now)continue;
-      const specific=((c.kind==='☀'||c.kind==='sun') && earthKind(k))||(earthKind(c.kind)&&['🌙','moon','🛰','🧑'].includes(k));
+      if(c===p||!labCenters.has(c.kind)||c.reaction)continue;
+      const specific=((c.kind==='☀'||c.kind==='sun') && earthKind(k))||(earthKind(c.kind)&&['🌙','moon','🛰'].includes(k));
       if(!specific&&(labCenters.has(k)||c.orbit||sceneRecipe(k,c.kind)||isWaterDrop(k)||k==='💥'))continue;
       const d=Math.hypot(c.body.position.x-x,c.body.position.y-y);
       const gap=Math.abs(d-orbitDistance(c,p));
-      if((specific ? d<orbitRadius[c.kind]+42 : gap<14)&&gap<best){
+      if((specific ? d<orbitRadius[c.kind]+42 : gap<14)&&gap<best &&
+          orbitMembers(c).length<orbitCapacity[c.kind]){
         host=c;best=gap;
       }
     }
@@ -583,50 +830,98 @@ function orbitStep(p,list,now){
   if(!pieces.has(c.body.id)||!labCenters.has(c.kind)||c.reaction){
     p.orbit=null;return false;
   }
-  const r=orbitDistance(c,p);
-  const walk=k==='🧑'&&earthKind(c.kind);
-  const a=p.orbit.phase+=walk ? .019 : Math.min(.06,3.1/r);
+  const field=reactions.weightless;
+  const drifting=field && labCenters.has(k);
+  const elapsed=drifting?(now-field.start)*.001:0;
+  const wobble=drifting?foodEase(elapsed,0,.6)*foodEase(field.end-now,0,700):0;
+  const r=orbitDistance(c,p)+wobble*9*Math.sin(elapsed*2+body.id);
+  const a=p.orbit.phase=orbitAngle(c,now)+p.orbit.offset;
   const cx=c.body.position.x,cy=c.body.position.y;
   const ry=Math.min(r,Math.max(c.radius+p.radius,Math.min(cy,height-cy)-p.radius));
   const dx=cx+r*Math.cos(a)-x,dy=cy+ry*Math.sin(a)-y;
   const follow=Math.min(.23,12/Math.max(1,Math.hypot(dx,dy)));
   Body.setVelocity(body,{x:dx*follow,y:dy*follow-.28});
   Body.setAngularVelocity(body,0);
-  Body.setAngle(body,walk?a+Math.PI/2+.07*Math.sin(now*.015):k==='🛰'?a:.09*Math.sin(a));
+  Body.setAngle(body,k==='🛰'?a:.09*Math.sin(a)+wobble*.42*Math.sin(elapsed*1.5+body.id));
   return true;
 }
-function pullIntoHole(p,list,now){
-  const {x,y}=p.body.position;
-  for(const q of list){
-    if(q===p||q.body.isStatic||q.reaction||!pieces.has(q.body.id)||['🌌','🕳'].includes(q.kind))continue;
-    const dx=x-q.body.position.x,dy=y-q.body.position.y,d=Math.hypot(dx,dy);
-    if(d>210+p.radius*2)continue;
-    if(d<p.radius+q.radius+4){
-      world.remove(q);
-      if((p.eaten=(p.eaten||0)+1)>=5){
-        labPush(p,15);world.remove(p);
-        for(let i=0;i<9;i++){
-          const a=i*Math.PI*2/9;
-          const star=world.spawn(x+64*Math.cos(a),y+64*Math.sin(a),'⭐',16);
-          star.cooldown=900;star.popElapsed=0;
-          Body.setVelocity(star.body,{x:9*Math.cos(a),y:9*Math.sin(a)});
-        }
-        return;
-      }
-      continue;
+function pinHole(p){
+  if(drag?.body===p.body)releaseDrag();
+  // Discard the contact correction left over from the two colliding suns.
+  p.body.positionImpulse.x=p.body.positionImpulse.y=0;
+  Body.setVelocity(p.body,{x:0,y:0});
+  Body.setAngularVelocity(p.body,0);
+  Body.setAngle(p.body,0);
+  Body.setStatic(p.body,true);
+  p.body.collisionFilter.mask=0;
+  p.orbit=null;
+  p.born=physics.timing.timestamp;
+  p.hole={count:0};
+}
+function stepHole(p,list,now){
+  const h=p.hole;
+  if(h.end!==undefined){
+    if(now-h.end>=540){
+      if(galaxyActive())startWeightlessness(p,now);
+      world.remove(p);
     }
-    q.orbit=null;q.pulledUntil=now+50;
-    q.infall=Math.min(1,Math.max(.18,(d-p.radius)/110));
-    const radial=3+4*(1-d/(210+p.radius*2));
-    Body.setVelocity(q.body,{x:(dx*radial-dy*5)/d,y:(dy*radial+dx*5)/d-.28});
-    Body.setAngularVelocity(q.body,.13);
+    return;
+  }
+  if(now-p.born<340)return;
+  if(h.item){
+    if(now-h.item.start<600)return;
+    h.item=null;
+    h.last=now;
+    if(++h.count===3){h.end=now;return}
+  }
+  if(now-(h.last??p.born)>(h.count?1450:3600)){h.end=now;return}
+  const {x,y}=p.body.position;
+  let target,range=270;
+  for(const q of list){
+    if(!pieces.has(q.body.id)||q.body.isStatic||q.reaction||q.meal||q.ascent||q.capture||
+       q.kind==='🕳'||q.kind==='🌌'||hydro.ice?.trapped.has(q.body.id))continue;
+    const d=Math.hypot(q.body.position.x-x,q.body.position.y-y);
+    if(d<range){range=d;target=q}
+  }
+  if(!target)return;
+  const b=target.body;
+  h.item={kind:target.kind,r:target.radius,dx:b.position.x-x,dy:b.position.y-y,angle:b.angle,start:now};
+  world.remove(target);
+}
+function drawHole(p,scaleY){
+  const now=physics.timing.timestamp,h=p.hole;
+  const closing=h.end!==undefined;
+  const out=closing?foodEase(now-h.end,0,460):0;
+  const enter=foodEase(now-p.born,0,340);
+  const pulse=closing?0:Math.sin(Math.PI*foodEase(now-(h.last??p.born),0,320));
+  const r=p.radius*(1-out)*(.7+.3*enter+.15*pulse);
+  ctx.save();
+  ctx.globalAlpha*=1-out;
+  for(let i=0;i<3;i++){
+    const t=((now-p.born)/1050+i/3)%1;
+    const a=r*(1.05+.65*(1-t));
+    ctx.strokeStyle='rgba(130,109,215,'+(.6*Math.sin(t*Math.PI))+')';
+    ctx.lineWidth=1.6;
+    ctx.beginPath();ctx.ellipse(0,0,a,a*.45,0,0,Math.PI*2);ctx.stroke();
+  }
+  ctx.restore();
+  stamp('🕳',r,r,1-out);
+  if(h.item){
+    const q=h.item,t=foodEase(now-q.start,0,600);
+    ctx.save();
+    ctx.translate(q.dx*(1-t),q.dy*(1-t)/scaleY-18*Math.sin(Math.PI*t));
+    ctx.rotate(q.angle*(1-t));
+    const size=q.r*(1-t*t);
+    stamp(q.kind,size,size,1-t**4);
+    ctx.restore();
+  }
+  if(closing){
+    const flash=Math.sin(Math.PI*foodEase(now-h.end,270,540));
+    weatherDot(0,0,5*flash,'#af9afa');
   }
 }
 function paintGravity(p,now){
   const {x,y}=p.body.position;
-  if(p.kind==='🌎'){
-    weatherDot(x,y,p.radius+4+Math.sin(now*.005)*2,'#62ccff77');
-  }
   if(galaxyActive() && p.orbit){
     const c=p.orbit.center;
     const r=orbitDistance(c,p);
@@ -640,22 +935,7 @@ function paintGravity(p,now){
     ctx.setLineDash([3,8]);ctx.strokeStyle='#e4d6ff88';ctx.lineWidth=1.35;
     ctx.beginPath();ctx.ellipse(x,y,r,Math.min(r,Math.max(44,Math.min(y,height-y)-22)),0,0,Math.PI*2);ctx.stroke();
   }
-  if(p.kind==='🕳'){
-    for(let i=0;i<28;i++){
-      const a=now*.002+i*2.4,r=p.radius+8+i*2.1;
-      weatherDot(x+Math.cos(a)*r,y+Math.sin(a)*r*.52,1+i%3,'#9380d194');
-    }
-    for(let i=0;i<(p.eaten||0);i++) {
-      const a=now*.001+i*Math.PI*.4;
-      ctx.save();ctx.translate(x+(p.radius+9)*Math.cos(a),y+(p.radius+9)*Math.sin(a));
-      stamp('⭐',6);ctx.restore();
-    }
-  }
-  if(now-p.shock<380){
-    const u=(now-p.shock)/380;
-    ctx.globalAlpha=1-u;
-    for(let i=0;i<14;i++)weatherDot(x+120*u*Math.cos(i*2.4),y+120*u*Math.sin(i*2.4),3,'#ffa43c');
-  }
+
 }
 
 const gardenFlowers=new Set([...'🌷🌻🌹🌸🪷','tulip']);

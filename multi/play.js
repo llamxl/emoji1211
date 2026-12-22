@@ -225,7 +225,7 @@ function seedRecipe(rule,wet=hasStandingWater()){
 // A lab symbol and a named piece can use the same Twemoji asset.
 const labByArt=new Map([...labSymbols].map(k=>[art[k].src,k]));
 const sharedKinds=new Map();
-const extraSleepRules=['cat','turtle','ox','cow','horse','zebra','alien','🧑','🧑‍🚀','🐝','🦋'].map(actor=>({
+const extraSleepRules=['cat','turtle','ox','cow','horse','zebra','alien','🐝','🦋'].map(actor=>({
   actor,ingredient:'moon',effect:'sleep',duration:760,name:artwork[actor][0]+'入睡'
 }));
 const sleepers=new Map([findRecipe('chick','moon'),...extraSleepRules].map(rule=>[art[rule.actor].src,rule]));
@@ -728,7 +728,7 @@ function updateSpace(now) {
   }
   if (elapsed<450) return;
   if (elapsed<1750 && flight.cargo.length<flight.limit && elapsed>=(flight.nextPull || 0)) {
-    const candidates = [...pieces.values()].filter(p=>p!==dish && !p.contents && !p.reaction && !p.sleepRemaining && !p.meal && p.body!==drag?.body);
+    const candidates = [...pieces.values()].filter(p=>p!==dish && !p.hole && p.kind!=='🛸' && !p.contents && !p.reaction && !p.sleepRemaining && !p.meal && p.body!==drag?.body);
     if (candidates.length) {
       const p = candidates[Math.floor(Math.random()*candidates.length)];
       flight.cargo.push({kind:p.kind, snowFace:p.snowFace, beforeFreeze:p.beforeFreeze, meals:p.meals, radius:p.radius, angle:p.body.angle, ...p.body.position, start:elapsed});
@@ -779,6 +779,17 @@ function drawSpace(scaleY) {
   }
   ctx.restore();
 }
+function drawLiftedCargo(item,x,y,scaleY,elapsed){
+    const t = (elapsed-item.start)/900;
+    if (t<0 || t>=1) return;
+    const pull = t*t*(3-2*t);
+    ctx.save();
+    ctx.translate(item.x+(x-item.x)*pull, item.y+(y-item.y)*t*t);
+    ctx.scale(1,scaleY);
+    ctx.rotate(item.angle+t*Math.PI*1.6);
+    stamp(item.kind,item.radius*(1-t**4));
+    ctx.restore();
+  }
 function drawFlight(flight, scaleY) {
   const travel = flightTravel, hover = flightHover;
   const duration = travel*2+hover;
@@ -791,17 +802,7 @@ function drawFlight(flight, scaleY) {
   const y = height*.21 - 62*distance + bob;
   if (flight > travel && !departing) drawBeam(x,y+12*scaleY,flight-travel,hover);
   const elapsed = flight-travel;
-  for (const item of antenna.flight.cargo) {
-    const t = (elapsed-item.start)/900;
-    if (t<0 || t>=1) continue;
-    const pull = t*t*(3-2*t);
-    ctx.save();
-    ctx.translate(item.x+(x-item.x)*pull, item.y+(y-item.y)*t*t);
-    ctx.scale(1,scaleY);
-    ctx.rotate(item.angle+t*Math.PI*1.6);
-    stamp(item.kind,item.radius*(1-t**4));
-    ctx.restore();
-  }
+  for(const item of antenna.flight.cargo)drawLiftedCargo(item,x,y,scaleY,elapsed);
   ctx.save();
   ctx.translate(x,y);
   ctx.scale(1,scaleY);
@@ -814,13 +815,13 @@ function drawFlight(flight, scaleY) {
   ctx.drawImage(art.ufoBody,-60,-60,120,120);
   ctx.restore();
 }
-function drawBeam(x,top,elapsed,hover) {
+function drawBeam(x,top,elapsed,hover,floor=height) {
   const t = Math.min(1,elapsed/720,(hover-elapsed)/620);
   if (t<=0) return;
   const open = t*t*(3-2*t);
   const pulse = Math.sin(elapsed*Math.PI/950);
   const spread = open*(116+10*pulse);
-  const bottom = top+(height-14-top)*open;
+  const bottom = top+(floor-14-top)*open;
   const beam = ctx.createLinearGradient(0,top,0,bottom);
   beam.addColorStop(0,'#ffd983');
   beam.addColorStop(.45,'#ffdf817a');
@@ -948,7 +949,7 @@ function piecesBackToFront() {
   return [...pieces.values()].sort((a,b) => layer(a)-layer(b));
 }
 function hitBody(point, touch = false) {
-  const bodies = piecesBackToFront().map(piece => piece.body);
+  const bodies = piecesBackToFront().filter(p=>!p.hole).map(piece => piece.body);
   const direct = Matter.Query.point(bodies, point).pop();
   if (direct || !touch) return direct;
   // On touchscreens also accept a narrow margin around the actual silhouette.
@@ -1086,7 +1087,8 @@ function stamp(kind, radius, halfHeight = radius, opacity = 1) {
   if (!sprite?.naturalWidth || opacity <= 0) return;
   ctx.save();
   ctx.globalAlpha *= opacity;
-  ctx.drawImage(sprite, -radius, -halfHeight, radius * 2, halfHeight * 2);
+  if(kind==='☄')drawCometCore(radius);
+  else ctx.drawImage(sprite, -radius, -halfHeight, radius * 2, halfHeight * 2);
   ctx.restore();
 }
 
@@ -1289,6 +1291,8 @@ function drawParticipant(piece,spriteScaleY=1,fit=1) {
     }
     return;
   }
+  if (kind==='🕳' && piece.hole)return drawHole(piece,spriteScaleY);
+  if (kind==='🛸' && !reaction)return drawLabSaucer(piece,spriteScaleY);
   if (kind==='bucket') return drawBucket(piece);
   if (reaction?.rule===emergeRule) return drawEmergence(piece,spriteScaleY);
   if (kind==='puff') {
@@ -1315,7 +1319,6 @@ function drawParticipant(piece,spriteScaleY=1,fit=1) {
   }
   const h = radius;
   if (!reaction) {
-    if(inLab() && hasLab(0) && piece.infall) ctx.scale(piece.infall,piece.infall);
     if (inLab() && gardenFlowers.has(kind) && piece.closed) {
       ctx.rotate(body.angle);
       stamp(kind,radius*.64,radius);
@@ -1822,6 +1825,7 @@ function draw() {
     drawSurfaceSteam(physics.timing.timestamp,spriteScaleY);
     drawFishingLines(spriteScaleY);
   }
+  if (!gameScreen.hidden && !pausePanel.open)drawCometTrails(physics.timing.timestamp,spriteScaleY);
   if (!gameScreen.hidden) drawFoodBursts(spriteScaleY);
   for(const p of piecesBackToFront()){
     if (drag?.body === p.body && !preview.hidden) continue;
@@ -1849,7 +1853,9 @@ function draw() {
   if (hydro && !gameScreen.hidden) drawFlyingFish(spriteScaleY);
   if (hydro && !gameScreen.hidden && !pausePanel.open)drawPoolIce(physics.timing.timestamp);
   if (!gameScreen.hidden) drawRiders(spriteScaleY);
+  if (!gameScreen.hidden) drawSaucerExits(spriteScaleY);
   if (!gameScreen.hidden) drawHauntings(spriteScaleY);
+  if (!gameScreen.hidden) drawWeightlessness(physics.timing.timestamp,spriteScaleY);
 }
 let previous=performance.now(), accumulated=0;
 const step=1000/60;
@@ -1858,7 +1864,7 @@ const drift = new Map();
 function startDrift() {
   releaseDrag();
   for (const piece of pieces.values()) {
-    if (piece.isSquare || piece.kind==='dish' || piece.ascent) continue;
+    if (piece.hole || piece.isSquare || piece.kind==='dish' || piece.ascent) continue;
     drift.set(piece, { speed: 1.1 + Math.random() * 2, rise: 0 });
   }
 }
@@ -1886,6 +1892,7 @@ function endDrift() {
   drift.clear();
 }
 function resumePlay() {
+  reactions.cometTrails?.clear();
   endDrift();
   pausePanel.close();
 }
@@ -1904,6 +1911,7 @@ function frame(now){
       continue;
     }
     moveDraggedBody();
+    applyWeightlessness(physics.timing.timestamp);
     Engine.update(physics,step);
     updateGhostTimeouts();
     if (inLab()) stepLab(physics.timing.timestamp);
@@ -1912,6 +1920,8 @@ function frame(now){
     reactions.water.step(step,0);
     if (hydro) updateHydrology(physics.timing.timestamp);
     for(const p of pieces.values()){
+      if(p.reaction?.rule.result==='🕳' && !p.hole)pinHole(p);
+      if(p.kind==='🕳')continue;
       if (p.kind==='rider') { departOnHorse(p); continue; }
       const rain=reactions.weather?.scene;
       const seed=p.kind==='🌱'||p.kind==='seedling';
@@ -2467,13 +2477,11 @@ for (const rule of atlasRules) {
   creatorFormulas.push({inputs:['rod','caterpillar'],outputs:[],formula,label});
 }
 for(const [group,a,b,out,description] of [
+  [0,'🛸','🐄','abduct','飞碟吸走奶牛后离场'],
+  [0,'🌌','🕳','weightless','银河中黑洞消失后短暂失重'],
   [0,'☀','🌏','orbit','地球围绕太阳公转'],
   [0,'🌏','🌙','orbit','月亮绕地球公转'],
   [0,'🌏','🛰','orbit','卫星绕地球公转'],
-  [0,'🌏','🧑','orbit','在地球表面行走'],
-  [0,'☄','🌏','💥','彗星撞击地球'],
-  [0,'🕳','🕳','🕳','两个黑洞合并'],
-  [0,'🕳','🌌','reverse','短暂反转重力'],
   [1,'tap','🌧','💧','轻点雨云降雨'],
   [1,'tap','🌷','closedFlower','轻点花朵开合并撒出花粉']
 ]){
@@ -2490,7 +2498,8 @@ for(const [group,a,b,out,description] of [
     path.className='guide-orbit';
     path.append(atlasIcon(a,''),atlasIcon(b,''));
     formula.append(path);
-  } else if(out==='reverse')formula.append(formulaMark('M6 21V3m-4 4 4-4 4 4M18 21V3m-4 4 4-4 4 4'));
+  } else if(out==='abduct')formula.append(atlasIcon('🛸',''),formulaMark('M4 20L20 4M7 4h13v13'));
+  else if(out==='weightless')formula.append(formulaMark('M4 8l4-5 4 5M8 3v12m4 1 4 5 4-5m-4 5V9'));
   else if(out==='closedFlower'){
     const bud=atlasIcon('🌷','');
     bud.style.transform='scaleX(.64)';
@@ -2633,8 +2642,6 @@ function buildEmojiIndex(){
   extra(['🌳'],['🍎'],'生态模组树木落果');
   extra(['🌳'],['🍃'],'生态模组树木落叶');
   extra(['🥰'],['❤'],'爱心散开');
-  extra(['🕳'],['⭐'],'黑洞吞噬后爆出星星');
-  extra(['☄','🌏'],['⭐','⭐'],'撞击散出星星');
   extra(['snowflake','sun','rain_cloud'],['rainbow'],'雨中彩虹');
   return index;
 }
@@ -2668,7 +2675,7 @@ function groupedEmojiIds(index){
     ['植物与花朵',['seedling','tulip','🌻','🌹','🌸','🪷','🥀','🌳','🍃','🪵','🍄']],
     ['食物与糖果',['egg','friedEgg','🥩','🧀','🧈','roasted','fishCake','milk','corn','popcorn','🍎','🥧','🍞','🥖','🥐','🥪','🍔','🍕','🍩','🍯','candy','lollipop','chocolate']],
     ['天气与元素',['water','ice','fire','blast','puff','sun','cloud','rain_cloud','lightning','rainbow','snowflake','snowfall','snowman','tornado','jar','jar_sun','jar_rain_cloud','jar_snowfall','jar_tornado']],
-    ['太空与探索',['🌏','🌎','moon','🪐','star','🌟','☄','🌌','🕳','🧑','🧑‍🚀','rocket','🛰','dish','🛸','👽','robot']],
+    ['太空与探索',['🌏','moon','🪐','star','☄','🌌','🕳','rocket','🛰','dish','🛸','👽','robot']],
     ['节日、物品与符号',['ghost','plainPumpkin','pumpkin','flashlight','gift','🎈','money','dollar','flyingMoney','nothing','heart','broken_heart','💢']]
   ];
   const remaining=new Set(index.keys());
